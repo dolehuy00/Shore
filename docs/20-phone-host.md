@@ -105,3 +105,16 @@ Chỉ app điện thoại đổi; Engine và giao thức giữ nguyên.
 - Ép Doze sâu (`dumpsys deviceidle force-idle`) 3 phút với Chạy nền bật: PC vẫn thấy Host online, gửi tin vào nhóm "Chỉ nhắn khi Host online" được, "Đã nhận 1/1". Đã trả lại (`unforce`, `battery reset`).
 - Đóng nhóm: nhóm mất ở Nubia, PC báo không còn trong nhóm. Đã xóa hội thoại thử ở hai máy và tắt lại Chạy nền.
 - Chưa thử: ba máy; Doze 30 phút và tắt màn hình thật (cần mở khóa); duyệt trên màn hình khóa; tắt / bật Wi-Fi; đo pin 1 giờ; khởi động lại máy (Nubia chặn tự chạy, [14 A4](14-android.md)).
+
+**Thử ba máy** (2026-12-20; Nubia Z2577 làm Host, PC và OPPO Reno10 làm thành viên; bản Debug của cả hai app, PC có thư mục dữ liệu riêng):
+- PC cắm dây (adapter USB Gigabit), hai điện thoại đi Wi-Fi, cùng subnet: hai điện thoại thấy nhau nhưng **không thấy PC**, vì router không chuyển multicast giữa dây và Wi-Fi (TCP vẫn thông). Thêm PC trên Nubia bằng IP ("Thêm máy") thì thấy và Kết nối được. Sau khi vào nhóm, PC và OPPO thấy nhau qua danh sách thành viên dù chưa từng thấy nhau qua multicast.
+- PC xin vào lúc màn hình Nubia tắt: thông báo [Duyệt] [Từ chối] làm sáng màn hình, duyệt từ thông báo cho PC vào. Sau đó máy không ở màn hình khóa (chưa rõ Nubia có đặt khóa bảo mật không).
+- Mời OPPO từ ⋮ ở Xóm của Nubia → OPPO có lời mời → Đồng ý: cả ba máy "3 thành viên · 3 online".
+- Tin nhóm từ OPPO tới Nubia (có thông báo) và PC. PC gửi 50 MB vào nhóm: OPPO (cùng nhóm, chưa Kết nối với PC) tải xong ~20 giây, SHA-256 khớp.
+- OPPO tắt thông báo nhóm, PC nhắn: OPPO nhận tin, không có thông báo; Nubia có.
+- Loại OPPO (trước đó PC gửi OPPO một file qua nhóm, chưa tải): OPPO thấy ngay "Bạn không còn trong nhóm", ô nhập khóa; PC "2 thành viên". OPPO bấm Tải: "Lỗi: Người gửi từ chối yêu cầu tải.", không có file. Nút [Tải] vẫn hiện tới lúc bấm.
+- Tắt Wi-Fi Nubia: PC "1 online" sau ~16 giây, "Host offline: …" sau ~29 giây. Bật lại: Nubia có IP sau 5 giây, PC hết "Host offline" sau 7 giây.
+- Bật "Chỉ nhắn khi Host online", rút dây và tắt màn hình Nubia 30 phút (12:16 → 12:46): cứ 5 phút PC gửi một tin vào nhóm, cả 7 lần "Delivered 1/1", PC luôn thấy Host online. Pin 51% → 51% (chỉ đo theo từng 1%; bản Debug). Rút dây thì Nubia tắt adb qua Wi-Fi, nên không đọc được trạng thái Doze trong lúc thử.
+- Đổi tên ("H3 thu xong"): PC thấy tên mới. Đóng nhóm: PC "Bạn không còn ở trong nhóm". Đã tắt lại Chạy nền trên Nubia.
+- Chỗ chưa ổn: tiêu đề hội thoại nhóm trên OPPO đôi lúc ghi "2 online" trong khi tab Nhóm ghi "3 online" (ngay sau khi app quay lại từ nền, tự đúng lại).
+- Còn chưa thử: khởi động lại máy (cần máy không chặn tự chạy); đo pin 1 giờ bằng bản phát hành.

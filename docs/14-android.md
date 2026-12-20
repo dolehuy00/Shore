@@ -198,7 +198,7 @@ Thông báo có file đến (Tải / Bỏ qua), foreground service khi truyền,
 - Thử thật (OPPO, Android 13, giả lập chạy pin + Doze sâu bằng `dumpsys`): lần 1 app bị **ColorOS (Athena/guardelf) đóng cưỡng bức** sau ~5 phút dù có foreground service. Thêm: bật "Chạy nền" thì xin miễn tối ưu hóa pin (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) + nhắc bật "hoạt động nền" trong cài đặt pin của hãng. Lần 2 (đã miễn + cho phép hoạt động nền): app sống > 13 phút, PC vẫn gọi được; PC gửi 1 GB → thông báo trên màn hình khóa → bấm Tải không mở khóa → xong ~20 giây, SHA-256 khớp.
 - Bài học: trên máy OPPO/Xiaomi/Vivo… foreground service **không đủ**; người dùng phải tự cho phép chạy nền trong cài đặt của hãng (app chỉ nhắc được). Xem dontkillmyapp.com.
 - Tự chạy lại sau khi khởi động lại máy (2026-11-01): `BootReceiver` nhận `BOOT_COMPLETED` và, nếu "Chạy nền" đang bật, chạy lại `TransferService` (kiểu `connectedDevice` vẫn được chạy từ lúc khởi động trên Android 15+). Thử trên Nubia (Android 16, ZTE): Android có gửi nhưng hãng bỏ qua ("skipped by policy … autolaunch policy", cả với Shopee), kể cả khi đặt Cài đặt → Ứng dụng → Shorekeeper → Mức sử dụng pin → Tối ưu hóa pin → Tự động khởi động = Được phép. Chưa thấy chạy trên máy thật; cần một máy không chặn (Android gốc, Samsung) để kiểm.
-- Chưa làm: quyền mạng LAN của Android 17 (app đang target API 36 nên chưa bị áp), giữ service đủ 30 phút liên tục (đã thử ~13 phút).
+- Chưa làm: quyền mạng LAN của Android 17 (app đang target API 36 nên chưa bị áp), giữ service đủ 30 phút liên tục (đã thử ~13 phút). Sau đó (2026-12-20) Nubia làm Host nhóm, rút dây, tắt màn hình 30 phút: thành viên nhắn được suốt ([20 §7](20-phone-host.md)).
 
 ### A5 — Nhóm & hoàn thiện
 

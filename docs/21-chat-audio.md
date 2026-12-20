@@ -32,3 +32,4 @@
   - PC: ⋮ → "Tắt phát âm thanh": công tắc ở trang Âm thanh tắt, dải ở Nubia mất.
   - Đã xóa tin mời thử ở hai máy.
 - Chưa thử trên máy thật: thành viên nhóm chưa Kết nối (hai máy đang có là liên hệ của nhau); điện thoại phát (cần đồng ý chia sẻ màn hình trên máy).
+- Thử thật thành viên nhóm chưa Kết nối (2026-12-20, [20 §7](20-phone-host.md)): PC ⋮ → "Phát âm thanh cho H3 thu"; OPPO (cùng nhóm, không là liên hệ của PC) có dải "PC · MSI đang phát âm thanh · [Nghe]" → Nghe → "Đang nghe âm thanh từ PC · MSI", trang Âm thanh của PC có OPPO trong "Đang nghe". Tin mời hiện bằng tiếng Anh trên OPPO vì PC chạy giao diện tiếng Anh: tin mời là chữ theo ngôn ngữ máy gửi. Còn chưa thử: điện thoại phát.

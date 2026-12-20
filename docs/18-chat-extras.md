@@ -77,6 +77,7 @@ Thứ tự làm: **C6a tìm** (không đổi giao thức) → **C6b trả lời 
   - 1-1: PC trả lời một thẻ văn bản; Nubia trả lời lại tin đó, và PC hiện khung trích "Bạn / C6b tra loi the van ban".
   - Nhóm tạm: gõ "@p" trên Nubia thì chỉ còn "@PC · MSI"; chọn rồi gõ tiếp, gửi. PC thấy dấu **@** trong danh sách, bong bóng có viền. Ngược lại, PC gửi "@mọi người": Nubia có thông báo, dấu **@**, và viền.
   - Chưa thử: thông báo khi nhóm đã Tắt thông báo (code đã có trên cả hai app).
+  - Đã thử (2026-12-20, ba máy, [20 §7](20-phone-host.md)): OPPO Tắt thông báo nhóm, PC nhắn: OPPO nhận tin, không có thông báo; Nubia có.
 - Chỗ chưa đẹp: trên bong bóng của mình (nền màu nhấn), vạch màu của khung trích lẫn vào nền.
 
 ## 5. C6c — Sửa tin ✅ (2026-10-31)

@@ -119,7 +119,8 @@ Xem [14](14-android.md): A0 spike trên điện thoại thật (mTLS, multicast)
 
 - Sau A6 (2026-10-19 → 10-20): nghe / phát âm thanh, quét mã QR để Kết nối, gửi chữ đã chép, tự gửi ảnh, widget màn hình chính.
 - Sau A6 (2026-11-01): "Chạy nền" tự chạy lại sau khi khởi động lại máy (chưa thấy chạy trên máy thật: Nubia chặn app ngoài danh sách của hãng, [14](14-android.md) A4).
-- **Chưa làm:** quyền mạng LAN của Android 17; giữ service đủ 30 phút liên tục (đã thử ~13 phút); chạy workflow phát hành trên GitHub.
+- Giữ service đủ 30 phút liên tục: đạt (2026-12-20, Nubia làm Host, tắt màn hình 30 phút, [20 §7](20-phone-host.md)).
+- **Chưa làm:** quyền mạng LAN của Android 17; chạy workflow phát hành trên GitHub.
 
 ## M8 — Tin nhắn ✅ (C1–C5, 2026-10-21)
 
