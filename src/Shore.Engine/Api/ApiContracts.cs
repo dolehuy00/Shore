@@ -2,7 +2,10 @@ namespace Shore.Engine.Api;
 
 /// <summary>Response of <c>GET /api/v1/hello</c>; only what presence already makes public.</summary>
 /// <param name="Dept">Department from the company directory; <paramref name="Avatar"/> as in presence.</param>
-public sealed record HelloResponse(string DeviceId, string Name, string Host, string Os, string App, int[] Proto, int Port, string? Dept = null, string? Avatar = null);
+/// <param name="Caps">What the device announces in its presence, e.g. <c>group-server</c>; versions before 2026-12 leave it out.</param>
+public sealed record HelloResponse(
+    string DeviceId, string Name, string Host, string Os, string App, int[] Proto, int Port, string? Dept = null, string? Avatar = null,
+    IReadOnlyList<string>? Caps = null);
 
 /// <summary>Body of <c>POST /api/v1/pairing/request</c>. Name and host are claims, shown next to the code.</summary>
 /// <param name="Invite">From the responder's QR code ("Kết nối bằng mã QR"): accepted without asking while it is valid.</param>

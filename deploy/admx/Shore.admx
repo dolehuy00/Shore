@@ -110,6 +110,16 @@
       </elements>
     </policy>
 
+    <policy name="GroupServerAddresses" class="Both" key="Software\Policies\Shore"
+            displayName="$(string.GroupServerAddresses)" explainText="$(string.GroupServerAddresses_Help)"
+            presentation="$(presentation.GroupServerAddresses)">
+      <parentCategory ref="Network" />
+      <supportedOn ref="SUPPORTED_Shore_0_1" />
+      <elements>
+        <multiText id="GroupServerAddresses" valueName="GroupServerAddresses" required="true" />
+      </elements>
+    </policy>
+
     <policy name="ProbeSubnets" class="Both" key="Software\Policies\Shore"
             displayName="$(string.ProbeSubnets)" explainText="$(string.ProbeSubnets_Help)"
             presentation="$(presentation.ProbeSubnets)">

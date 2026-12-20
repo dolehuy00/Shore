@@ -90,8 +90,9 @@ public sealed partial class NeighborhoodViewModel : ObservableObject
         var contacts = trust.GetAll(TrustLevel.Trusted)
             .Select(record => Show(Card(record.DeviceId).Update(record, live.GetValueOrDefault(record.DeviceId), null), live.GetValueOrDefault(record.DeviceId)))
             .ToList();
+        // A group server is not a device to connect to (docs/23-group-server.md §5.1).
         var others = live.Values
-            .Where(peer => trust.GetLevel(peer.DeviceId) == TrustLevel.Unknown)
+            .Where(peer => trust.GetLevel(peer.DeviceId) == TrustLevel.Unknown && !peer.IsGroupServer)
             .Select(peer => Show(Card(peer.DeviceId).Update(null, peer, joined.FirstOrDefault(g => g.Contains(peer.DeviceId))), peer))
             .ToList();
         Everyone = [.. contacts, .. others];

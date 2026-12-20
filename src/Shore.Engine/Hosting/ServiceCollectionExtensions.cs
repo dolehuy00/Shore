@@ -29,6 +29,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddShoreEngine(this IServiceCollection services, AppPaths paths)
     {
         services.AddSingleton(paths);
+        services.TryAddSingleton(new EngineOptions());
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IPolicyProvider>(NullPolicyProvider.Instance);
         services.TryAddSingleton<IFirewallInspector>(NullFirewallInspector.Instance);
@@ -104,6 +105,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<PexService>());
         services.AddSingleton<GroupService>();
         services.AddHostedService(sp => sp.GetRequiredService<GroupService>());
+        services.AddSingleton<GroupServers>();
         // Plays only with an IAudioCapture (Windows), listens only with an IAudioOutput (Android).
         services.AddSingleton<AudioPasswords>();
         services.AddSingleton<AudioService>();

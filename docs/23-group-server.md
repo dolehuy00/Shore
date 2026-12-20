@@ -1,6 +1,6 @@
 # 23 — Máy chủ nhóm, và nhóm P2P không chuyển hộ (G1–G7)
 
-> Trạng thái: **G1 xong** (2026-12-20); máy chủ (G2–G7) là **kế hoạch**, chưa code. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
+> Trạng thái: **G1, G2 xong** (2026-12-20): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy. Nhóm trên máy chủ (G3–G7) là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
 
 ## Có nên dựng máy chủ nhóm?
 
@@ -84,6 +84,12 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 
 - Một bản Shore chạy **không giao diện** (Windows Service; Linux sau, [ADR-014](decisions.md)), cùng Engine, có `DeviceId` riêng như mọi máy. Cần một host project mới (`Shore.Server`): hiện Engine chỉ chạy trong app có giao diện và trong test.
 - Máy biết máy chủ qua GPO `GroupServerAddresses` (như `BridgeAddresses`), multicast `caps: ["group-server"]`, hoặc nhập tay. Máy chủ có thể kiêm Bridge.
+- Đã làm ở G2 (2026-12-20):
+  - Project `Shore.Server` (`Shore.Server.exe`): Engine như app, `EngineOptions.IsGroupServer`, Kestrel; chạy console hay Windows Service "ShoreServer" (MSI `SERVER_MODE=1`, LocalService, [11 §2.2](11-windows-deployment.md)). Dữ liệu `%ProgramData%\Shore\Server`, tạo riêng tư cho service.
+  - Cổng HTTPS **47472** (`EffectiveSettings.DefaultGroupServerPort`), bỏ qua GPO `ApiPort` vốn dành cho app, nên app và máy chủ chạy chung một máy được; discovery chung UDP 47470.
+  - Presence và `GET /hello` (thêm `caps`) chỉ báo `group-server`, kèm `bridge` nếu kiêm. Máy chủ không hiện trong Hàng xóm, nên không ai Kết nối, gửi file, nhắn hay nghe nó.
+  - GPO `GroupServerAddresses`: chỉ IT đặt, chưa có ô nhập tay (để G3, ở hộp Tạo nhóm). `GroupServers.CheckAsync` hỏi từng địa chỉ bằng `hello` và thêm máy chủ nghe được trên mạng; **Cài đặt → Mạng → Kiểm tra lại** hiện "Máy chủ nhóm" (tên, địa chỉ, phiên bản, hay vì sao không dùng được). Điện thoại chỉ có máy chủ nghe được (không có GPO).
+  - Chưa thử thật trên máy cài MSI (cần quyền admin); thử ở G6.
 - Máy chủ là Host của mọi nhóm có máy chủ, hòm thư của các nhóm đó, và (tùy §9 Q1) kho file của chúng. Nó **không quyết định** ai vào, ai bị loại (§5.2).
 
 ### 5.2 Quản trị nhóm
@@ -131,7 +137,7 @@ Nhóm P2P giữ là P2P. Muốn lên máy chủ thì tạo nhóm mới trên má
 | Bước | Nội dung | Phụ thuộc |
 |---|---|---|
 | **G1** ✅ (2026-12-20) | Nhóm P2P: bỏ chuyển hộ (§4), quyền tải file nhóm chỉ theo thành viên, hỏi lại trước khi gửi file vào nhóm. Sửa [16](16-group-chat.md) và [ADR-016](decisions.md) | Không |
-| **G2** | `Shore.Server`: chạy Engine không giao diện, Windows Service; GPO `GroupServerAddresses`, cap `group-server`; Chẩn đoán hiện trạng thái máy chủ | Không |
+| **G2** ✅ (2026-12-20) | `Shore.Server`: chạy Engine không giao diện, Windows Service; GPO `GroupServerAddresses`, cap `group-server`; Chẩn đoán hiện trạng thái máy chủ | Không |
 | **G3** | Nhóm có máy chủ: tạo, lệnh chủ nhóm ký, danh sách do máy chủ ký, long-poll; giao diện PC và điện thoại | G2 |
 | **G4** | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
 | **G5** | File qua máy chủ: tải lên, tải về, hạn và hạn mức, người vào sau thấy file còn hạn | G3; §9 Q1 |

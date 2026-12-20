@@ -113,6 +113,7 @@ public static class SettingsResolver
             ApiPort = apiPort,
             BridgeEnabled = bridgeEnabled,
             BridgeAddresses = bridgeAddresses,
+            GroupServerAddresses = policy.GetStringList(PolicyNames.GroupServerAddresses) ?? [],
             ProbeSubnets = probeSubnets,
             GroupsEnabled = policy.GetBoolean(PolicyNames.DisableGroups) != true,
             LockedSettings = locked,

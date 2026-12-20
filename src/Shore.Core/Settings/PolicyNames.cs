@@ -18,6 +18,7 @@ public static class PolicyNames
     public const string AllowBridge = "AllowBridge";
     public const string EnableBridge = "EnableBridge";
     public const string BridgeAddresses = "BridgeAddresses";
+    public const string GroupServerAddresses = "GroupServerAddresses";
     public const string ProbeSubnets = "ProbeSubnets";
     public const string AuditLog = "AuditLog";
 }

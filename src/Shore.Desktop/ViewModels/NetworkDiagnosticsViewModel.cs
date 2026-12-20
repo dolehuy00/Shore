@@ -5,6 +5,7 @@ using Shore.Core.Localization;
 using Shore.Core.Platform;
 using Shore.Engine.Api;
 using Shore.Engine.Discovery;
+using Shore.Engine.Groups;
 using Shore.Engine.Settings;
 
 namespace Shore.Desktop.ViewModels;
@@ -33,7 +34,8 @@ public sealed partial class NetworkDiagnosticsViewModel(
     SettingsService settings,
     ApiServer api,
     BridgeRegistry bridgeRegistry,
-    BridgeClient bridges) : ObservableObject
+    BridgeClient bridges,
+    GroupServers groupServers) : ObservableObject
 {
     public ObservableCollection<DiagnosticItem> Items { get; } = [];
 
@@ -62,6 +64,7 @@ public sealed partial class NetworkDiagnosticsViewModel(
                 ? new DiagnosticItem(L.T("HTTPS (kết nối)"), L.F("Đang nghe TCP {0}", api.Port), DiagnosticLevel.Ok)
                 : new DiagnosticItem(L.T("HTTPS (kết nối)"), L.T("Không mở được cổng: máy khác sẽ không kết nối được tới bạn"), DiagnosticLevel.Error));
             AddBridges();
+            AddGroupServers(await groupServers.CheckAsync(CancellationToken.None));
         }
         finally
         {
@@ -95,6 +98,23 @@ public sealed partial class NetworkDiagnosticsViewModel(
         if (settings.Current.ProbeSubnets.Count > 0)
         {
             Items.Add(new DiagnosticItem(L.T("Dò dải IP"), string.Join(", ", settings.Current.ProbeSubnets), DiagnosticLevel.Info));
+        }
+    }
+
+    /// <summary>Group servers IT set or heard on the network (docs/23-group-server.md §5.1).</summary>
+    private void AddGroupServers(IReadOnlyList<GroupServerStatus> servers)
+    {
+        foreach (GroupServerStatus server in servers)
+        {
+            string who = server.Name is { } name ? $"{name} ({server.Address})" : server.Address;
+            Items.Add(server.Error is { } error
+                ? new DiagnosticItem(L.T("Máy chủ nhóm"), $"{who}: {error}", DiagnosticLevel.Warning)
+                : new DiagnosticItem(L.T("Máy chủ nhóm"), L.F("{0} · Shore {1}", who, server.Version), DiagnosticLevel.Ok));
+        }
+
+        if (servers.Count == 0)
+        {
+            Items.Add(new DiagnosticItem(L.T("Máy chủ nhóm"), L.T("Chưa có. Nhóm chạy trực tiếp giữa các máy."), DiagnosticLevel.Info));
         }
     }
 

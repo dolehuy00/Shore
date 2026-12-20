@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using Shore.Core.Discovery;
 using Shore.Core.Platform;
 using Shore.Engine.Audio;
 using Shore.Engine.Chat;
@@ -17,6 +18,7 @@ public static class PeerApiEndpoints
     public static PeerApi Create(IServiceProvider services)
     {
         var device = services.GetRequiredService<LocalDevice>();
+        var presence = services.GetRequiredService<ILocalPresence>();
         var server = services.GetRequiredService<ApiServer>();
         var pairing = services.GetRequiredService<PairingService>();
         var trust = services.GetRequiredService<TrustStore>();
@@ -34,7 +36,7 @@ public static class PeerApiEndpoints
 
         api.Map("GET", "/hello", RequiredAccess.AnyPeer, _ => PeerResponse.Json(new HelloResponse(
             device.DeviceId.Value, device.DisplayName, LocalDevice.HostName, LocalDevice.Os, LocalDevice.AppVersion, [1], server.Port,
-            profile.Department, profile.AvatarTag)));
+            profile.Department, profile.AvatarTag, presence.CreatePacket(PresencePacketTypes.Reply).Capabilities)));
 
         // The picture from the company directory, public like the name (docs/13-active-directory.md §2).
         api.Map("GET", "/hello/avatar", RequiredAccess.AnyPeer, _ => profile.Avatar is { } photo

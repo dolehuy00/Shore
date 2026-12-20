@@ -233,7 +233,10 @@ public sealed partial class SettingsTabViewModel : ObservableObject
             string hint = heard == 0
                 ? L.T("\nChưa thấy máy nào. Nếu máy tính đã mở Shore cùng Wi-Fi mà vẫn không thấy, Wi-Fi có thể đang cách ly các thiết bị (mạng khách, mạng công ty): thử thêm máy bằng địa chỉ (nút + ở tab Xóm), hoặc dùng điểm phát Wi-Fi của điện thoại.")
                 : "";
-            return L.F("Địa chỉ của điện thoại: {0}\nCổng HTTPS: {1}\nĐang thấy trực tiếp: {2} máy{3}", addresses, api.Port, heard, hint);
+            // Group servers heard on the network (docs/23-group-server.md §5.1); phones get no policies.
+            string[] servers = [.. directory.Snapshot().Where(p => p is { IsGroupServer: true, State: PeerState.Online }).Select(p => p.DisplayName)];
+            return L.F("Địa chỉ của điện thoại: {0}\nCổng HTTPS: {1}\nĐang thấy trực tiếp: {2} máy{3}", addresses, api.Port, heard, hint)
+                + L.F("\nMáy chủ nhóm: {0}", servers.Length > 0 ? string.Join(", ", servers) : L.T("chưa thấy"));
         }
     }
 

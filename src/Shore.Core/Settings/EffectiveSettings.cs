@@ -10,6 +10,10 @@ public sealed record EffectiveSettings
 {
     public const int DefaultDiscoveryPort = 47470;
     public const int DefaultApiPort = 47471;
+
+    /// <summary>HTTPS port of a group server, apart from the app's so both run on one computer (docs/23-group-server.md §5.1).</summary>
+    public const int DefaultGroupServerPort = 47472;
+
     public static readonly TimeSpan DefaultOfferLifetime = TimeSpan.FromHours(24);
     public static readonly TimeSpan DefaultReconnectWindow = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan MinReconnectWindow = TimeSpan.FromSeconds(15);
@@ -69,6 +73,9 @@ public sealed record EffectiveSettings
     public bool BridgeEnabled { get; init; }
 
     public IReadOnlyList<string> BridgeAddresses { get; init; } = [];
+
+    /// <summary>Group servers set by IT (policy <c>GroupServerAddresses</c>, docs/23-group-server.md §5.1): "host" or "host:port".</summary>
+    public IReadOnlyList<string> GroupServerAddresses { get; init; } = [];
 
     public IReadOnlyList<string> ProbeSubnets { get; init; } = [];
 

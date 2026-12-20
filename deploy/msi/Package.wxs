@@ -4,6 +4,7 @@
   in %LOCALAPPDATA%\Shore, so nothing here touches user data and uninstalling leaves it in place.
 
   msiexec /i Shore-x.y.z-x64.msi /qn AUTOSTART=1 FIREWALL_RULES=1 DOWNLOAD_DIR="D:\Nhan" BRIDGE_ADDRESSES="PC-BUILD-01"
+  msiexec /i Shore-x.y.z-x64.msi /qn SERVER_MODE=1      also the group server, as a service (docs/23-group-server.md §5.7)
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:fire="http://wixtoolset.org/schemas/v4/wxs/firewall"
@@ -24,6 +25,7 @@
     <Property Id="FIREWALL_RULES" Value="1" Secure="yes" />
     <Property Id="DOWNLOAD_DIR" Secure="yes" />
     <Property Id="BRIDGE_ADDRESSES" Secure="yes" />
+    <Property Id="SERVER_MODE" Secure="yes" />
 
     <Property Id="ARPNOMODIFY" Value="1" />
 
@@ -49,8 +51,43 @@
       <!-- Everything else the self-contained publish produced (runtime, Avalonia, SQLite…). -->
       <Files Include="$(AppPublishDir)**">
         <Exclude Files="$(AppPublishDir)Shore.exe" />
+        <Exclude Files="$(AppPublishDir)Shore.Server.exe" />
       </Files>
     </ComponentGroup>
+
+    <!--
+      The group server (docs/23-group-server.md §5): the service "ShoreServer", running as LocalService, its data in
+      %ProgramData%\Shore\Server (made private to it when created). Started now and with Windows, restarted when it fails.
+      Its own firewall rules, Domain and Private only, whatever FIREWALL_RULES says: a server nobody can reach is no use.
+    -->
+    <Component Id="GroupServer" Directory="INSTALLFOLDER" Condition="SERVER_MODE = 1">
+      <File Id="ShoreServerExe" Source="$(AppPublishDir)Shore.Server.exe" KeyPath="yes" />
+      <ServiceInstall Id="ShoreServerService"
+                      Name="ShoreServer"
+                      DisplayName="Shore group server"
+                      Description="Shore: Host, mailbox and file store for the groups created on it."
+                      Type="ownProcess"
+                      Start="auto"
+                      ErrorControl="normal"
+                      Account="NT AUTHORITY\LocalService"
+                      Vital="yes">
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="60" ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="ShoreServerControl" Name="ShoreServer" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      <fire:FirewallException Id="ShoreServerDomain"
+                              Name="Shore group server (Domain)"
+                              Description="Shore group server: discovery (UDP) and HTTPS for group members."
+                              Program="[#ShoreServerExe]"
+                              Profile="domain"
+                              Scope="any" />
+      <fire:FirewallException Id="ShoreServerPrivate"
+                              Name="Shore group server (Private)"
+                              Description="Shore group server: discovery (UDP) and HTTPS for group members."
+                              Program="[#ShoreServerExe]"
+                              Profile="private"
+                              Scope="any" />
+    </Component>
 
     <!--
       Inbound rule bound to the program rather than to ports, so a second Windows session (dynamic API port)
@@ -127,6 +164,7 @@
       <ComponentRef Id="BridgeAddressesPolicy" />
       <ComponentRef Id="ExplorerMenu" />
       <ComponentRef Id="EventLogSource" />
+      <ComponentRef Id="GroupServer" />
     </Feature>
   </Package>
 </Wix>

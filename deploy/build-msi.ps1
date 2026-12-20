@@ -1,5 +1,5 @@
-# Builds artifacts\msi\Shore-<version>-x64.msi: publishes the app self-contained for win-x64,
-# then packs that folder with WiX v5 (docs/11-windows-deployment.md §2).
+# Builds artifacts\msi\Shore-<version>-x64.msi: publishes the group server and the app self-contained for win-x64
+# into one folder, then packs it with WiX v5 (docs/11-windows-deployment.md §2).
 #   powershell -ExecutionPolicy Bypass -File deploy\build-msi.ps1
 param(
     [string] $Configuration = 'Release'
@@ -14,6 +14,11 @@ $output = Join-Path $root 'artifacts\msi'
 if (Test-Path $publish) {
     Remove-Item $publish -Recurse -Force
 }
+
+# The server first: the app's precompiled (ReadyToRun) copies of the libraries they share then win.
+dotnet publish (Join-Path $root 'src\Shore.Server\Shore.Server.csproj') `
+    -c $Configuration -r win-x64 --self-contained -o $publish -p:DebugType=None
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the server failed ($LASTEXITCODE)" }
 
 dotnet publish (Join-Path $root 'src\Shore.Desktop\Shore.Desktop.csproj') `
     -c $Configuration -r win-x64 --self-contained -o $publish -p:DebugType=None

@@ -100,6 +100,12 @@ public static class PresenceCapabilities
     /// signed in a way older versions cannot check, so those only go to devices that say this.
     /// </summary>
     public const string Chat2 = "chat2";
+
+    /// <summary>
+    /// A group server (docs/23-group-server.md §5.1): announces only this (and <see cref="Bridge"/>), and is not
+    /// listed as a device.
+    /// </summary>
+    public const string GroupServer = "group-server";
 }
 
 public static class PresenceStatus

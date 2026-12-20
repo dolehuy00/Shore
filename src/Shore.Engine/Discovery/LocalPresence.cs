@@ -24,12 +24,15 @@ public sealed class LocalPresence : ILocalPresence
     private readonly SettingsService settings;
     private readonly GroupStore groups;
     private readonly DirectoryProfileService profile;
+    private readonly EngineOptions options;
     private MyStatus status = MyStatus.Online;
     private bool playingAudio;
 
-    public LocalPresence(LocalDevice device, ApiServer api, SettingsService settings, GroupStore groups, DirectoryProfileService profile)
+    public LocalPresence(
+        LocalDevice device, ApiServer api, SettingsService settings, GroupStore groups, DirectoryProfileService profile, EngineOptions options)
     {
         this.device = device;
+        this.options = options;
         this.api = api;
         this.settings = settings;
         this.groups = groups;
@@ -92,6 +95,17 @@ public sealed class LocalPresence : ILocalPresence
 
     private IEnumerable<string> Capabilities()
     {
+        if (options.IsGroupServer)
+        {
+            yield return PresenceCapabilities.GroupServer;
+            if (settings.Current.BridgeEnabled)
+            {
+                yield return PresenceCapabilities.Bridge;
+            }
+
+            yield break;
+        }
+
         yield return PresenceCapabilities.Chat;
         yield return PresenceCapabilities.Chat2;
         if (settings.Current.GroupsEnabled)

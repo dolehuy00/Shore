@@ -727,8 +727,9 @@ public sealed partial class MainViewModel : ObservableObject
                     : record.IsPhone,
                 CanInvite = live.ContainsKey(record.DeviceId) && Groups.OpenTo(record.DeviceId).Count > 0,
             }),
+            // A group server is not a device to connect to (docs/23-group-server.md §5.1).
             .. live.Values
-                .Where(peer => trust.GetLevel(peer.DeviceId) == TrustLevel.Unknown)
+                .Where(peer => trust.GetLevel(peer.DeviceId) == TrustLevel.Unknown && !peer.IsGroupServer)
                 .Select(peer => new PeerItemViewModel(
                     peer.DeviceId, peer.DisplayName, peer.HostName, Detail(peer, peer.HostName), false, peer, false, this)
                 {

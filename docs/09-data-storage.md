@@ -19,6 +19,8 @@
 %USERPROFILE%\Downloads\Shore\   ← file nhận được (vĩnh viễn, app không tự xóa)
 ```
 
+Máy chủ nhóm ([23](23-group-server.md), G2) có thư mục riêng, cùng cách sắp xếp: `%ProgramData%\Shore\Server\` (`identity.pfx.dpapi` theo tài khoản LocalService, `shore.db`, `settings.json`, `logs\shore-server-YYYYMMDD.log`), chỉ service, Administrators và SYSTEM đọc được ([11 §2.2](11-windows-deployment.md)).
+
 ## 2. SQLite
 
 - WAL, `synchronous=NORMAL`, một connection ghi qua hàng đợi, nhiều connection đọc.

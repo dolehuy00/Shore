@@ -52,6 +52,7 @@ Shore/
 │   ├── Shore.UI/                ← phần giao diện dùng chung desktop và Android: view model của Tin nhắn, Âm thanh,
 │   │                                     Thống kê…, Themes (màu, icon, menu, chuyển động), dịch AXAML, chọn ngôn ngữ / giao diện
 │   ├── Shore.Desktop/           ← Avalonia app (MVVM), composition root
+│   ├── Shore.Server/            ← máy chủ nhóm: Engine không giao diện, Windows Service (docs/23-group-server.md)
 │   └── Shore.Android/           ← Avalonia.Android (docs/14-android.md); không nằm trong .sln (cần workload android)
 ├── tests/
 │   ├── Shore.Core.Tests/

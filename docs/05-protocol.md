@@ -45,7 +45,7 @@
 | `port` | Cổng HTTPS API | M1 (API có từ M2) |
 | `addrs` | Các IPv4 của máy | M1 |
 | `status` | `available` \| `busy` | M1 |
-| `caps` | Khả năng: `bridge` khi máy đang làm cầu nối; `audio`, `audio-locked` (§4.7); `chat` khi nhận tin nhắn (§4.8); `chat-group` khi nhận tin nhóm (§4.9, không có khi GPO tắt nhóm) | M4 |
+| `caps` | Khả năng: `bridge` khi máy đang làm cầu nối; `audio`, `audio-locked` (§4.7); `chat` khi nhận tin nhắn (§4.8); `chat-group` khi nhận tin nhóm (§4.9, không có khi GPO tắt nhóm); máy chủ nhóm chỉ báo `group-server` (và `bridge` nếu kiêm), [23 §5.1](23-group-server.md) | M4 |
 | `proto` | Phiên bản API hỗ trợ | (dự kiến) |
 | `groups` | Nhóm mà máy này Host (tối đa 5): `[{ id, name, n }]`, `n` = số thành viên | M5 |
 | `dept` | Phòng ban trong AD, tối đa 40 ký tự | M6b |
@@ -87,7 +87,7 @@
 
 | Method | Path | Quyền | Mô tả |
 |---|---|---|---|
-| GET | `/hello` | Any | Tên, phiên bản, `proto`, `caps` |
+| GET | `/hello` | Any | Tên, phiên bản, `proto`, `caps` (như presence; bản trước 2026-12 không có) |
 | GET | `/hello/avatar` | Any | Ảnh đại diện (AD mức 1, [13](13-active-directory.md)) |
 | GET | `/identity/attestation?nonce=` | Any | Chứng thực bằng cert AD (AD mức 3) |
 | POST | `/pairing/request` | Any (rate limit) | `{ pairingId, nonce, name, host, apiPort, note, invite? }` → `202 { nonce, name, host }`. Gửi lại cùng `pairingId` thì nhận lại cùng câu trả lời. `invite` từ mã QR (docs/04-identity-security.md §4.4) còn hiệu lực thì quyết định là `accepted` ngay |

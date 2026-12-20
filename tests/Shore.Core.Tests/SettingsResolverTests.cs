@@ -138,6 +138,15 @@ public class SettingsResolverTests
     }
 
     [Fact]
+    public void Group_servers_come_from_policy_only()
+    {
+        Assert.Empty(Resolve(new ShoreSettings()).GroupServerAddresses);
+
+        string[] servers = ["SHORE-SRV", "10.0.0.5:47480"];
+        Assert.Equal(servers, Resolve(new ShoreSettings(), new FakePolicy { [PolicyNames.GroupServerAddresses] = servers }).GroupServerAddresses);
+    }
+
+    [Fact]
     public void Groups_are_on_unless_policy_disables_them()
     {
         Assert.True(Resolve(new ShoreSettings()).GroupsEnabled);
