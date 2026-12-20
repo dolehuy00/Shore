@@ -1,0 +1,733 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:Shore.UI.Localization"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shore.Android.ViewModels"
+             xmlns:ui="using:Shore.UI.ViewModels"
+             xmlns:p="using:Shore.Android.Views.Pages"
+             x:Class="Shore.Android.Views.MainView"
+             x:DataType="vm:MainViewModel"
+             Background="{DynamicResource Sk.WindowBackground}">
+  <UserControl.Styles>
+    <!-- Touch scrolling needs no bar, and on a phone the bar sits on top of the content. -->
+    <Style Selector="ScrollViewer">
+      <Setter Property="VerticalScrollBarVisibility" Value="Hidden" />
+    </Style>
+    <Style Selector="Border.card">
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Sk.CardBorder}" />
+      <Setter Property="Background" Value="{DynamicResource Sk.CardBackground}" />
+    </Style>
+    <!-- Square behind a device, file or group icon. -->
+    <!-- "Gửi cho…": a card per person to pick. -->
+    <Style Selector="Border.card.pick">
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="Border.card.pick.picked">
+      <Setter Property="Background" Value="{DynamicResource Sk.TileBackground}" />
+    </Style>
+    <!-- The round buttons of the choosing bar (Hộp nhận, Đã gửi): ✕ on a light disc, ⋮ bare; off, they only fade. -->
+    <Style Selector="Button.round">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <!-- The same, on and off ("Cho điều khiển"): lit with the accent while on. -->
+    <Style Selector="ToggleButton.round">
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.round.close">
+      <Setter Property="Background" Value="{DynamicResource Sk.TileBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource Sk.MutedText}" />
+    </Style>
+    <Style Selector="Button.round:disabled">
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
+    <Style Selector="Button.round:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <!-- A checked card in "Chọn" (Hộp nhận, Đã gửi); the change is animated in Themes/Motion.axaml. -->
+    <Style Selector="Border.card.picked">
+      <!-- A light wash of the accent blue, so the icon tile still stands out in light and dark themes. -->
+      <Setter Property="Background" Value="#263B82F6" />
+    </Style>
+    <Style Selector="Border.tile">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource Sk.TileBackground}" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Border.overlay">
+      <Setter Property="Background" Value="#99000000" />
+    </Style>
+    <Style Selector="Border.dialog">
+      <Setter Property="Background" Value="{DynamicResource Sk.CardBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Sk.CardBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Margin" Value="20" />
+      <Setter Property="Padding" Value="20" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.h3">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,14,0,4" />
+    </Style>
+    <!-- Cài đặt: a card per setting, spaced by the page; its name is the first line inside. -->
+    <Style Selector="Border.card.section">
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+    <Style Selector="Border.section TextBlock.h3">
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource Sk.MutedText}" />
+    </Style>
+    <!-- Presence dots: green online, amber busy, gray offline. -->
+    <Style Selector="Ellipse.dot">
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="8" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fill" Value="#22C55E" />
+    </Style>
+    <Style Selector="Ellipse.dot.busy">
+      <Setter Property="Fill" Value="#F59E0B" />
+    </Style>
+    <Style Selector="Ellipse.dot.muted">
+      <Setter Property="Fill" Value="#9CA3AF" />
+    </Style>
+    <Style Selector="Ellipse.dot.error">
+      <Setter Property="Fill" Value="#EF4444" />
+    </Style>
+    <Style Selector="PathIcon.done">
+      <Setter Property="Foreground" Value="#22C55E" />
+    </Style>
+    <!-- Bottom navigation: icon above a short label, the current tab in the accent color, no underline. -->
+    <Style Selector="TabControl.nav TabItem">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Padding" Value="0,8" />
+      <Setter Property="MinHeight" Value="56" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TabControl.nav TabItem /template/ Border#PART_SelectedPipe">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="TabControl.nav TabItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource AccentButtonBackground}" />
+    </Style>
+    <!-- A tab page fades in and rises a few pixels as it appears, like a short CSS transition: only opacity and
+         a translation, which the GPU composes without laying anything out again. -->
+    <Style Selector="Panel.page">
+      <Setter Property="RenderTransform" Value="translateY(0px)" />
+    </Style>
+    <Style Selector="Panel.page[IsVisible=True]">
+      <Style.Animations>
+        <Animation Duration="0:0:0.18" Easing="CubicEaseOut" FillMode="Forward">
+          <KeyFrame Cue="0%">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="TranslateTransform.Y" Value="10" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="TranslateTransform.Y" Value="0" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <!-- File: "Nhận | Đã gửi", a segmented switch, the chosen side raised like a card. -->
+    <Style Selector="Border.segments">
+      <Setter Property="Background" Value="{DynamicResource Sk.TileBackground}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="3" />
+    </Style>
+    <Style Selector="Button.segment">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="0,7" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.segment.on">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.segment.on /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Sk.CardBackground}" />
+    </Style>
+    <!-- Tin nhắn: a row of the list, and the bubbles, ours on the right in the accent color. -->
+    <Style Selector="Button.person">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4,8" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="TextBlock.unread">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.bubble">
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Margin" Value="0,5" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="MaxWidth" Value="290" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Sk.CardBorder}" />
+      <Setter Property="Background" Value="{DynamicResource Sk.CardBackground}" />
+    </Style>
+    <Style Selector="Border.bubble.mine">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
+    </Style>
+    <Style Selector="Border.bubble.mine TextBlock, Border.bubble.mine SelectableTextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AccentButtonForeground}" />
+    </Style>
+    <!-- A picture in a file card: no button chrome, only the picture. -->
+    <Style Selector="Button.picture">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <!-- A message checked in "Chọn nhiều": its row washed in the accent blue, as the cards are. -->
+    <!-- Transparent, not empty, so a tap between the bubble and the edge still reaches the row. Set here rather than on
+         the row itself, where it would win over "picked". -->
+    <Style Selector="Grid.chatrow">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Grid.chatrow.picked">
+      <Setter Property="Background" Value="#263B82F6" />
+    </Style>
+    <!-- A web address in a message: underlined, in the accent color (white on our own bubbles). -->
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,2" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.link TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="TextDecorations" Value="Underline" />
+    </Style>
+    <Style Selector="Border.bubble.mine Button.link TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AccentButtonForeground}" />
+    </Style>
+    <!-- Files sent between the two: a card among the messages, on the sender's side. -->
+    <Style Selector="Border.filecard">
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="Margin" Value="0,5" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="MaxWidth" Value="300" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Sk.CardBorder}" />
+      <Setter Property="Background" Value="{DynamicResource Sk.CardBackground}" />
+    </Style>
+    <!-- Answering (docs/18-chat-extras.md §4): what a reply answers, set off by the accent at its left. -->
+    <Style Selector="Button.quote">
+      <Setter Property="Background" Value="#14808080" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="BorderThickness" Value="3,0,0,0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Margin" Value="0,2,0,4" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <!-- A member's message that names us. -->
+    <!-- A reaction under a message (docs/18-chat-extras.md §6); ours outlined. -->
+    <Style Selector="Button.reaction">
+      <Setter Property="Background" Value="#20808080" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="6,1" />
+      <Setter Property="Margin" Value="0,2,4,0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Button.reaction.mine">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentButtonBackground}" />
+    </Style>
+    <!-- On our own bubble a see-through chip took the accent color and was lost in it: a solid one, in the card color. -->
+    <Style Selector="Border.bubble.mine Button.reaction">
+      <Setter Property="Background" Value="{DynamicResource Sk.CardBackground}" />
+    </Style>
+    <Style Selector="Border.bubble.mine Button.reaction TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForeground}" />
+    </Style>
+    <Style Selector="Border.bubble.mine Button.reaction.mine">
+      <Setter Property="BorderBrush" Value="{DynamicResource Sk.MutedText}" />
+    </Style>
+    <Style Selector="Button.emoji">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="22" />
+    </Style>
+    <Style Selector="Border.bubble.mention">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <!-- A search result just opened (docs/18-chat-extras.md §3), for a moment. -->
+    <Style Selector="Border.bubble.found, Border.filecard.found">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Border.filecard.mine">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <!-- A voice message: ▶ on a disc, the waveform (played part in full color), the length. -->
+    <Style Selector="Button.play">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentButtonForeground}" />
+    </Style>
+    <Style Selector="Border.bubble.mine Button.play">
+      <Setter Property="Background" Value="{DynamicResource AccentButtonForeground}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentButtonBackground}" />
+    </Style>
+    <Style Selector="Rectangle.bar">
+      <Setter Property="Width" Value="2" />
+      <Setter Property="RadiusX" Value="1" />
+      <Setter Property="RadiusY" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fill" Value="{DynamicResource AccentButtonBackground}" />
+    </Style>
+    <Style Selector="Border.bubble.mine Rectangle.bar">
+      <Setter Property="Fill" Value="{DynamicResource AccentButtonForeground}" />
+    </Style>
+    <!-- 🎤 is held to record: it swells while it does. -->
+    <Style Selector="Border.mic">
+      <Setter Property="Width" Value="42" />
+      <Setter Property="Height" Value="42" />
+      <Setter Property="CornerRadius" Value="21" />
+      <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
+    </Style>
+    <Style Selector="Border.mic.active">
+      <Style.Animations>
+        <Animation Duration="0:0:0.15" Easing="CubicEaseOut" FillMode="Forward">
+          <KeyFrame Cue="0%">
+            <Setter Property="ScaleTransform.ScaleX" Value="1" />
+            <Setter Property="ScaleTransform.ScaleY" Value="1" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="ScaleTransform.ScaleX" Value="1.35" />
+            <Setter Property="ScaleTransform.ScaleY" Value="1.35" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <!-- Let go: back to its size (the view adds "released"; an animation's value outlives its class). -->
+    <Style Selector="Border.mic.released">
+      <Style.Animations>
+        <Animation Duration="0:0:0.15" Easing="CubicEaseOut" FillMode="Forward">
+          <KeyFrame Cue="0%">
+            <Setter Property="ScaleTransform.ScaleX" Value="1.35" />
+            <Setter Property="ScaleTransform.ScaleY" Value="1.35" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="ScaleTransform.ScaleX" Value="1" />
+            <Setter Property="ScaleTransform.ScaleY" Value="1" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="Border.mic.cancel">
+      <Setter Property="Background" Value="#EF4444" />
+    </Style>
+    <Style Selector="Border.mic:disabled">
+      <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="Border.bubble.unknown TextBlock.body">
+      <Setter Property="FontStyle" Value="Italic" />
+    </Style>
+    <!-- A notice floats like an Android toast: dark rounded box near the bottom, rising in as it appears. -->
+    <Style Selector="Border.toast">
+      <Setter Property="Background" Value="#E6323232" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="16,4,4,4" />
+      <Setter Property="Margin" Value="4,0,4,12" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="BoxShadow" Value="0 4 12 0 #40000000" />
+      <Setter Property="RenderTransform" Value="translateY(0px)" />
+    </Style>
+    <Style Selector="Border.toast[IsVisible=True]">
+      <Style.Animations>
+        <Animation Duration="0:0:0.2" Easing="CubicEaseOut" FillMode="Forward">
+          <KeyFrame Cue="0%">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="TranslateTransform.Y" Value="16" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="TranslateTransform.Y" Value="0" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <!-- The engine starts in the background (database, identity). -->
+    <TextBlock Text="{l:T 'Đang khởi động…'}" HorizontalAlignment="Center" VerticalAlignment="Center"
+               IsVisible="{Binding $parent[UserControl].DataContext, Converter={x:Static ObjectConverters.IsNull}}" />
+
+    <DockPanel Margin="0,28,0,0" IsVisible="{Binding $parent[UserControl].DataContext, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <!-- Cài đặt: this phone, its name, then its short id and where files land. -->
+      <Grid x:Name="Header" DockPanel.Dock="Top" ColumnDefinitions="Auto,*" Margin="16,12,16,8" IsVisible="{Binding IsSettingsTab}">
+        <Image Source="/Assets/shore.png" Width="40" Height="40" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+          <TextBlock Classes="muted" Text="{Binding Subtitle}" FontSize="12" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </Grid>
+
+      <!-- Every other tab: its name, large. -->
+      <TextBlock x:Name="PageTitle" DockPanel.Dock="Top" Text="{Binding PageTitle}" IsVisible="{Binding HasPageTitle}"
+                 FontSize="28" FontWeight="Bold" Margin="16,14,16,10" />
+
+      <!-- While another device's sound plays here ("Nghe"), whatever the tab. -->
+      <!-- The tab strip only: the pages below stay built and are just shown or hidden, as rebuilding one on every
+           switch (what TabControl does with its content) took up to 200 ms on a phone. -->
+      <TabControl x:Name="Tabs" Classes="nav" DockPanel.Dock="Bottom" TabStripPlacement="Bottom" Padding="0" SelectedIndex="{Binding SelectedTab}">
+        <TabControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <UniformGrid Rows="1" />
+          </ItemsPanelTemplate>
+        </TabControl.ItemsPanel>
+
+        <TabItem AutomationProperties.Name="{l:T 'Xóm'}">
+          <TabItem.Header>
+            <StackPanel Spacing="3">
+              <PathIcon Data="{StaticResource Icon.People}" Width="22" Height="22" HorizontalAlignment="Center" />
+              <TextBlock Text="{l:T 'Xóm'}" HorizontalAlignment="Center" />
+            </StackPanel>
+          </TabItem.Header>
+        </TabItem>
+        <TabItem AutomationProperties.Name="File">
+          <TabItem.Header>
+            <StackPanel Spacing="3">
+              <PathIcon Data="{StaticResource Icon.FolderOpen}" Width="22" Height="22" HorizontalAlignment="Center" />
+              <TextBlock Text="File" HorizontalAlignment="Center" />
+            </StackPanel>
+          </TabItem.Header>
+        </TabItem>
+        <TabItem AutomationProperties.Name="{l:T 'Tin nhắn'}">
+          <TabItem.Header>
+            <StackPanel Spacing="3">
+              <!-- A red dot while something is unread. -->
+              <Panel HorizontalAlignment="Center">
+                <PathIcon Data="{StaticResource Icon.Chat}" Width="22" Height="22" />
+                <Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-3,0"
+                         IsVisible="{Binding Chat.HasUnread}" />
+              </Panel>
+              <TextBlock Text="{l:T 'Tin nhắn'}" HorizontalAlignment="Center" />
+            </StackPanel>
+          </TabItem.Header>
+        </TabItem>
+        <TabItem AutomationProperties.Name="{l:T 'Nhóm'}">
+          <TabItem.Header>
+            <StackPanel Spacing="3">
+              <!-- A red dot while someone asks to join a group we host, or invites us (docs/20-phone-host.md). -->
+              <Panel HorizontalAlignment="Center">
+                <PathIcon Data="{StaticResource Icon.Team}" Width="22" Height="22" />
+                <Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-3,0"
+                         IsVisible="{Binding Groups.NeedsAttention}" />
+              </Panel>
+              <TextBlock Text="{l:T 'Nhóm'}" HorizontalAlignment="Center" />
+            </StackPanel>
+          </TabItem.Header>
+        </TabItem>
+        <TabItem AutomationProperties.Name="{l:T 'Âm thanh'}">
+          <TabItem.Header>
+            <StackPanel Spacing="3">
+              <!-- A red dot while listening or playing; stopping is on the tab, in the notification and on the widget. -->
+              <Panel HorizontalAlignment="Center">
+                <PathIcon Data="{StaticResource Icon.Speaker}" Width="22" Height="22" />
+                <Ellipse Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-3,0">
+                  <Ellipse.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                      <Binding Path="Audio.IsListening" />
+                      <Binding Path="Audio.IsPlaying" />
+                    </MultiBinding>
+                  </Ellipse.IsVisible>
+                </Ellipse>
+              </Panel>
+              <TextBlock Text="{l:T 'Âm thanh'}" HorizontalAlignment="Center" />
+            </StackPanel>
+          </TabItem.Header>
+        </TabItem>
+        <TabItem AutomationProperties.Name="{l:T 'Cài đặt'}">
+          <TabItem.Header>
+            <StackPanel Spacing="3">
+              <PathIcon Data="{StaticResource Icon.Settings}" Width="22" Height="22" HorizontalAlignment="Center" />
+              <TextBlock Text="{l:T 'Cài đặt'}" HorizontalAlignment="Center" />
+            </StackPanel>
+          </TabItem.Header>
+        </TabItem>
+      </TabControl>
+
+      <Panel Margin="12,4,12,0">
+        <p:NearbyPage />
+        <p:FilesPage />
+        <p:ChatPage />
+        <p:GroupsPage />
+        <p:AudioPage />
+        <p:SettingsPage />
+
+        <!-- Short messages, e.g. "2 mục không đọc được đã bị bỏ qua": float over the page just above the tabs, then go. -->
+        <Border Classes="toast" IsVisible="{Binding HasNotice}">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="{Binding Notice}" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Command="{Binding CloseNoticeCommand}" Background="Transparent" BorderThickness="0" Padding="10"
+                    VerticalAlignment="Center" AutomationProperties.Name="{l:T 'Đóng'}">
+              <PathIcon Data="{StaticResource Icon.Dismiss}" Width="12" Height="12" Foreground="White" />
+            </Button>
+          </Grid>
+        </Border>
+      </Panel>
+    </DockPanel>
+
+    <!-- Shared from another app: pick the recipients. -->
+    <Border Classes="overlay" IsVisible="{Binding HasShare}">
+      <Border Classes="dialog" DataContext="{Binding Share}" x:DataType="vm:ShareViewModel">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock Text="{l:T 'Chưa kết nối với ai. Kết nối với máy tính trong tab Xóm trước.'}" IsVisible="{Binding HasNobody}" TextWrapping="Wrap" />
+          <TextBox Text="{Binding Text}" IsVisible="{Binding HasText}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" />
+          <ScrollViewer MaxHeight="360">
+            <ItemsControl ItemsSource="{Binding People}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PickablePerson">
+                  <!-- One framed card per person; the whole card toggles, a picked one is shaded. -->
+                  <Border Classes="card pick" Classes.picked="{Binding IsChecked}">
+                    <CheckBox IsChecked="{Binding IsChecked}" HorizontalAlignment="Stretch" Background="Transparent">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <Ellipse Classes="dot" Classes.busy="{Binding IsBusy}" Classes.muted="{Binding !IsOnline}" />
+                          <TextBlock Classes="muted" Text="{Binding StatusText}" FontSize="12" />
+                        </StackPanel>
+                        <TextBlock Classes="muted" Text="{Binding Detail}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </CheckBox>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#EF4444" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="{l:T 'Hủy'}" Command="{Binding CancelCommand}" />
+            <Button Content="{l:T 'Gửi'}" Command="{Binding SendCommand}" IsEnabled="{Binding CanSend}" Classes="accent" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- "Mời…" on a group we host: people online who are not in it yet. -->
+    <Border Classes="overlay" IsVisible="{Binding HasInvite}">
+      <Border Classes="dialog" DataContext="{Binding Invite}" x:DataType="vm:InviteViewModel">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{l:T 'Không có ai đang online ngoài các thành viên.'}" IsVisible="{Binding HasNobody}" TextWrapping="Wrap" />
+          <ScrollViewer MaxHeight="360">
+            <ItemsControl ItemsSource="{Binding People}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PickablePerson">
+                  <Border Classes="card pick" Classes.picked="{Binding IsChecked}">
+                    <CheckBox IsChecked="{Binding IsChecked}" HorizontalAlignment="Stretch" Background="Transparent">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                        <TextBlock Classes="muted" Text="{Binding Detail}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </CheckBox>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="{l:T 'Hủy'}" Command="{Binding CancelCommand}" />
+            <Button Content="{l:T 'Mời'}" Command="{Binding InviteCommand}" IsEnabled="{Binding CanInvite}" Classes="accent" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Someone wants to connect: compare the code with theirs. -->
+    <Border Classes="overlay" IsVisible="{Binding HasIncoming}">
+      <Border Classes="dialog" DataContext="{Binding Incoming}" x:DataType="vm:IncomingPairingViewModel">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" Text="{Binding Host}" />
+          <TextBlock Text="{l:T 'Chỉ chấp nhận nếu mã này giống mã trên máy kia:'}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Code}" FontSize="32" FontWeight="Bold" HorizontalAlignment="Center" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="{l:T 'Từ chối'}" Command="{Binding DeclineCommand}" />
+            <Button Content="{l:T 'Chấp nhận'}" Command="{Binding AcceptCommand}" Classes="accent" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Backup and restore, one step at a time. -->
+    <Border Classes="overlay" IsVisible="{Binding Settings.IsDialogOpen}">
+      <Border Classes="dialog" DataContext="{Binding Settings}" x:DataType="vm:SettingsTabViewModel">
+        <StackPanel Spacing="12">
+          <StackPanel Spacing="12" IsVisible="{Binding IsBackupStep}">
+            <TextBlock Text="{l:T 'Sao lưu danh tính'}" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding BackupPrompt}" TextWrapping="Wrap" />
+            <TextBox Text="{Binding BackupPassword}" PasswordChar="•" PlaceholderText="{l:T 'Mật khẩu (ít nhất 8 ký tự)'}" />
+            <TextBox Text="{Binding BackupPasswordAgain}" PasswordChar="•" PlaceholderText="{l:T 'Nhập lại mật khẩu'}" />
+            <TextBlock Classes="muted" Text="{l:T 'File được lưu vào Download/Shore.'}" FontSize="12" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding IsRestorePasswordStep}">
+            <TextBlock Text="{l:T 'Khôi phục danh tính'}" FontSize="18" FontWeight="SemiBold" />
+            <TextBox Text="{Binding RestorePassword}" PasswordChar="•" PlaceholderText="{l:T 'Mật khẩu của bản sao lưu'}" />
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding IsRestoreConfirmStep}">
+            <TextBlock Text="{l:T 'Khôi phục danh tính'}" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding RestoreSummary}" TextWrapping="Wrap" />
+          </StackPanel>
+          <TextBlock Text="{Binding DialogError}" IsVisible="{Binding HasDialogError}" Foreground="#EF4444" TextWrapping="Wrap" />
+          <WrapPanel ItemSpacing="8" LineSpacing="8" HorizontalAlignment="Right">
+            <Button Content="{l:T 'Hủy'}" Command="{Binding CancelDialogCommand}" />
+            <Button Content="{Binding DialogOkText}" Command="{Binding DialogOkCommand}" Classes="accent" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- The + on Xóm: a device by name or address. -->
+    <Border Classes="overlay" IsVisible="{Binding HasAddPeer}">
+      <Border Classes="dialog" DataContext="{Binding AddPeer}" x:DataType="vm:AddPeerViewModel">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{l:T 'Thêm máy'}" FontSize="18" FontWeight="SemiBold" />
+          <!-- The QR code: the computer's addresses and an invitation, connected without comparing the code. -->
+          <Button Command="{Binding ScanCommand}" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,10">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource Icon.QrCode}" Width="18" Height="18" />
+              <TextBlock Text="{l:T 'Quét mã QR'}" />
+            </StackPanel>
+          </Button>
+          <TextBlock Classes="muted" Text="{l:T 'Trên máy tính: Xóm → Mã QR. Quét xong là kết nối luôn, không cần so mã.'}" FontSize="13" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" Text="{l:T 'Hoặc nhập tên hay IP của máy tính đang mở Shore, khi Wi-Fi không cho các máy thấy nhau:'}"
+                     FontSize="13" TextWrapping="Wrap" Margin="0,6,0,0" />
+          <TextBox Text="{Binding Address}" PlaceholderText="{l:T 'Tên máy hoặc IP, vd 192.168.1.20'}" />
+          <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap" />
+          <WrapPanel ItemSpacing="8" LineSpacing="8" HorizontalAlignment="Right">
+            <Button Content="{l:T 'Hủy'}" Command="{Binding CloseCommand}" />
+            <Button Content="{l:T 'Tìm'}" Command="{Binding FindCommand}" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- "Tự nhận file…" on a contact. -->
+    <Border Classes="overlay" IsVisible="{Binding HasAutoAccept}">
+      <Border Classes="dialog" DataContext="{Binding AutoAccept}" x:DataType="ui:AutoAcceptChoiceViewModel">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" Text="{l:T 'File gửi đến từ máy này, nếu không quá giới hạn, sẽ tự tải về mà không hỏi.'}" FontSize="13" TextWrapping="Wrap" />
+          <RadioButton GroupName="AutoAccept" IsChecked="{Binding IsOff}" Content="{l:T 'Tắt (luôn hỏi trước khi tải)'}" />
+          <RadioButton GroupName="AutoAccept" IsChecked="{Binding IsFollow}" Content="{Binding FollowText}" />
+          <RadioButton GroupName="AutoAccept" IsChecked="{Binding IsCustom}" Content="{l:T 'Riêng cho máy này, tối đa'}" />
+          <Grid ColumnDefinitions="*,Auto" Margin="28,0,0,0">
+            <NumericUpDown Value="{Binding CustomGb}" Minimum="0.1" Maximum="10000" Increment="1" FormatString="0.##" ShowButtonSpinner="False" />
+            <TextBlock Grid.Column="1" Text="GB" VerticalAlignment="Center" Margin="8,0,0,0" />
+          </Grid>
+          <TextBlock Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" Foreground="#EF4444" TextWrapping="Wrap" />
+          <WrapPanel ItemSpacing="8" LineSpacing="8" HorizontalAlignment="Right">
+            <Button Content="{l:T 'Hủy'}" Command="{Binding CancelCommand}" />
+            <Button Content="{l:T 'Lưu'}" Command="{Binding OkCommand}" Classes="accent" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- A confirmation, or a name to type ("Đặt tên gợi nhớ"). -->
+    <Border Classes="overlay" IsVisible="{Binding HasQuestion}">
+      <Border Classes="dialog" DataContext="{Binding Question}" x:DataType="vm:QuestionViewModel">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap" />
+          <TextBox Text="{Binding Input}" IsVisible="{Binding HasTextInput}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="160" />
+          <TextBox Text="{Binding Input}" IsVisible="{Binding HasPasswordInput}" PasswordChar="●" Classes="revealPasswordButton" />
+          <ComboBox ItemsSource="{Binding Choices}" SelectedIndex="{Binding Choice}" IsVisible="{Binding HasChoices}" HorizontalAlignment="Stretch" />
+          <CheckBox IsChecked="{Binding OptionChecked}" IsVisible="{Binding HasOption}">
+            <TextBlock Text="{Binding Option}" TextWrapping="Wrap" />
+          </CheckBox>
+          <WrapPanel ItemSpacing="8" LineSpacing="8" HorizontalAlignment="Right">
+            <Button Content="{l:T 'Hủy'}" Command="{Binding CancelCommand}" />
+            <Button Content="{Binding OkText}" Command="{Binding OkCommand}" Classes="accent" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- We asked to connect: the other side compares this code. -->
+    <Border Classes="overlay" IsVisible="{Binding HasOutgoing}">
+      <Border Classes="dialog" DataContext="{Binding Outgoing}" x:DataType="vm:OutgoingPairingViewModel">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Code}" FontSize="32" FontWeight="Bold" HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+          <Button Content="{l:T 'Đóng'}" Command="{Binding CloseCommand}" HorizontalAlignment="Right" />
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Pictures (docs/19-transfers-preview.md §4): full screen, two fingers to zoom, swipe for the others, Back closes. -->
+    <Panel Background="Black" IsVisible="{Binding HasViewer}">
+      <Panel x:Name="ViewerArea" Background="Transparent" ClipToBounds="True"
+             PointerPressed="OnViewerPressed" PointerMoved="OnViewerMoved" PointerReleased="OnViewerReleased">
+        <Panel.GestureRecognizers>
+          <PinchGestureRecognizer />
+        </Panel.GestureRecognizers>
+        <Image x:Name="ViewerImage" Source="{Binding Viewer.Image}" Stretch="Uniform" />
+        <TextBlock Text="{Binding Viewer.CannotShowText}" Foreground="#C0C0C0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   TextWrapping="Wrap" Margin="24" />
+      </Panel>
+      <Grid VerticalAlignment="Top" ColumnDefinitions="Auto,*,Auto" Background="#80000000" Margin="0">
+        <Button Classes="round" Command="{Binding CloseViewerCommand}" Margin="8" Foreground="White" Background="Transparent"
+                AutomationProperties.Name="{l:T 'Đóng'}">
+          <PathIcon Data="{StaticResource Icon.Dismiss}" Width="16" Height="16" Foreground="White" />
+        </Button>
+        <TextBlock Grid.Column="1" Text="{Binding Viewer.Name}" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="2" Text="{Binding Viewer.CountText}" Foreground="#C0C0C0" VerticalAlignment="Center" Margin="8,0,16,0" />
+      </Grid>
+      <Border VerticalAlignment="Bottom" Background="#80000000" Padding="16,10" IsVisible="{Binding Viewer.IsPreview, FallbackValue=False}">
+        <TextBlock Text="{Binding Viewer.PreviewText}" Foreground="#C0C0C0" HorizontalAlignment="Center" TextWrapping="Wrap" />
+      </Border>
+    </Panel>
+  </Panel>
+</UserControl>

@@ -122,7 +122,7 @@ Cách client biết Bridge:
 1. Bridge phát multicast với capability `bridge`. Client cùng subnet biết ngay.
 2. PEX mang danh sách Bridge sang subnet khác.
 3. GPO `BridgeAddresses` hoặc Cài đặt (nhập tay).
-4. (Tùy chọn) DNS SRV `_shorekeeper._tcp.<domain>` nếu IT muốn.
+4. (Tùy chọn) DNS SRV `_shore._tcp.<domain>` nếu IT muốn.
 
 - Client đăng ký với tối đa 3 Bridge. Bridge tắt thì client vẫn còn Known Endpoints + PEX.
 - Nên bật trên máy hay bật (máy trưởng nhóm, máy build…). Tải rất nhẹ: 300 client ≈ 15 request/giây.

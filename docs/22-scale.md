@@ -6,7 +6,7 @@ Test thường chỉ có vài tin, vài file. Đợt này đo trên lượng d�
 
 ## 1. Bộ dữ liệu
 
-`ScaleData` (tests/Shorekeeper.Engine.Tests) ghi thẳng vào cơ sở dữ liệu:
+`ScaleData` (tests/Shore.Engine.Tests) ghi thẳng vào cơ sở dữ liệu:
 
 | | |
 |---|---|
@@ -17,13 +17,13 @@ Test thường chỉ có vài tin, vài file. Đợt này đo trên lượng d�
 
 ## 2. Cách đo
 
-- `ScaleTests` (chỉ chạy khi `SHOREKEEPER_SCALE=1`): đổ dữ liệu vào một node thử, đo từng bước ba lần, báo lần đầu và trung vị, hỏng khi quá ngưỡng người dùng thấy chậm.
-- App thật trên thư mục riêng: bản **Debug** của app PC đọc `SHOREKEEPER_DATA_DIR` (không có ở bản phát hành), test `Fill_an_app_folder` đổ dữ liệu vào thư mục đó. Đo bằng cách bấm qua PostMessage và hỏi cửa sổ bằng `WM_NULL` (không dùng UI Automation, vì nó buộc app dựng thêm đối tượng cho từng mục).
-- Điện thoại: bản **Debug** của app điện thoại là một app khác (`dev.shorekeeper.app.debug`, tên "Shorekeeper Debug", file nhận vào Download/Shorekeeper Debug), cài cạnh app thật mà không đụng dữ liệu của nó. Cách đổ dữ liệu:
-  1. `dotnet build src/Shorekeeper.Android -c Debug -p:EmbedAssembliesIntoApk=true -p:UseInterpreter=false`, cài APK, mở một lần rồi tắt.
-  2. Chép dữ liệu ra: `adb exec-out run-as dev.shorekeeper.app.debug tar -cf - -C files Shorekeeper`.
-  3. Mã thiết bị của app: app điện thoại chỉ ghi log vào logcat, nên lấy từ chứng chỉ TLS của nó (SHA-256 của khóa công khai, base32). Chạy `Fill_an_app_folder` với `SHOREKEEPER_SCALE_SEED_DIR` và `SHOREKEEPER_SCALE_SEED_ID`.
-  4. Chép `shorekeeper.db` vào lại qua `/data/local/tmp` và `run-as … cat >`, xóa `-wal`/`-shm` cũ.
+- `ScaleTests` (chỉ chạy khi `SHORE_SCALE=1`): đổ dữ liệu vào một node thử, đo từng bước ba lần, báo lần đầu và trung vị, hỏng khi quá ngưỡng người dùng thấy chậm.
+- App thật trên thư mục riêng: bản **Debug** của app PC đọc `SHORE_DATA_DIR` (không có ở bản phát hành), test `Fill_an_app_folder` đổ dữ liệu vào thư mục đó. Đo bằng cách bấm qua PostMessage và hỏi cửa sổ bằng `WM_NULL` (không dùng UI Automation, vì nó buộc app dựng thêm đối tượng cho từng mục).
+- Điện thoại: bản **Debug** của app điện thoại là một app khác (`dev.shore.app.debug`, tên "Shore Debug", file nhận vào Download/Shore Debug), cài cạnh app thật mà không đụng dữ liệu của nó. Cách đổ dữ liệu:
+  1. `dotnet build src/Shore.Android -c Debug -p:EmbedAssembliesIntoApk=true -p:UseInterpreter=false`, cài APK, mở một lần rồi tắt.
+  2. Chép dữ liệu ra: `adb exec-out run-as dev.shore.app.debug tar -cf - -C files Shore`.
+  3. Mã thiết bị của app: app điện thoại chỉ ghi log vào logcat, nên lấy từ chứng chỉ TLS của nó (SHA-256 của khóa công khai, base32). Chạy `Fill_an_app_folder` với `SHORE_SCALE_SEED_DIR` và `SHORE_SCALE_SEED_ID`.
+  4. Chép `shore.db` vào lại qua `/data/local/tmp` và `run-as … cat >`, xóa `-wal`/`-shm` cũ.
   5. Đo xong thì gỡ app.
 
   Đo bằng `input tap`/`input swipe`, chụp màn hình tới khi đứng yên, bộ nhớ từ `dumpsys meminfo`, nghẽn luồng giao diện từ "Skipped N frames" trong logcat.

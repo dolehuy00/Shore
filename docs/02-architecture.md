@@ -12,7 +12,7 @@
 ## 2. Sơ đồ thành phần
 
 ```text
-┌──────────────────────────── Shorekeeper.exe ────────────────────────────────┐
+┌──────────────────────────── Shore.exe ────────────────────────────────┐
 │                                                                             │
 │   Desktop Shell: Avalonia UI · Tray · Toast · Kéo thả · Single-instance     │
 │                 │ Commands / Events (in-process)                            │
@@ -42,25 +42,25 @@
 ## 3. Cấu trúc solution
 
 ```text
-Shorekeeper/
+Shore/
 ├── docs/
 ├── src/
-│   ├── Shorekeeper.Core/              ← domain, DTO giao thức, crypto, interface. Không I/O mạng.
-│   ├── Shorekeeper.Engine/            ← discovery, API (PeerApi, MiniHttpServer), transfers, groups, bridge, storage
-│   ├── Shorekeeper.Engine.Kestrel/    ← peer API trên Kestrel (desktop)
-│   ├── Shorekeeper.Platform.Windows/  ← DPAPI, firewall, MOTW, toast, auto-start, AD
-│   ├── Shorekeeper.UI/                ← phần giao diện dùng chung desktop và Android: view model của Tin nhắn, Âm thanh,
+│   ├── Shore.Core/              ← domain, DTO giao thức, crypto, interface. Không I/O mạng.
+│   ├── Shore.Engine/            ← discovery, API (PeerApi, MiniHttpServer), transfers, groups, bridge, storage
+│   ├── Shore.Engine.Kestrel/    ← peer API trên Kestrel (desktop)
+│   ├── Shore.Platform.Windows/  ← DPAPI, firewall, MOTW, toast, auto-start, AD
+│   ├── Shore.UI/                ← phần giao diện dùng chung desktop và Android: view model của Tin nhắn, Âm thanh,
 │   │                                     Thống kê…, Themes (màu, icon, menu, chuyển động), dịch AXAML, chọn ngôn ngữ / giao diện
-│   ├── Shorekeeper.Desktop/           ← Avalonia app (MVVM), composition root
-│   └── Shorekeeper.Android/           ← Avalonia.Android (docs/14-android.md); không nằm trong .sln (cần workload android)
+│   ├── Shore.Desktop/           ← Avalonia app (MVVM), composition root
+│   └── Shore.Android/           ← Avalonia.Android (docs/14-android.md); không nằm trong .sln (cần workload android)
 ├── tests/
-│   ├── Shorekeeper.Core.Tests/
-│   ├── Shorekeeper.Engine.Tests/
-│   ├── Shorekeeper.Platform.Windows.Tests/
-│   ├── Shorekeeper.UI.Tests/          ← chữ hiển thị và trạng thái của view model dùng chung (không cần cửa sổ)
-│   └── Shorekeeper.IntegrationTests/  ← (từ M1) nhiều Engine trong 1 process trên loopback
+│   ├── Shore.Core.Tests/
+│   ├── Shore.Engine.Tests/
+│   ├── Shore.Platform.Windows.Tests/
+│   ├── Shore.UI.Tests/          ← chữ hiển thị và trạng thái của view model dùng chung (không cần cửa sổ)
+│   └── Shore.IntegrationTests/  ← (từ M1) nhiều Engine trong 1 process trên loopback
 ├── installer/                         ← WiX (MSI)
-└── Shorekeeper.sln
+└── Shore.sln
 ```
 
 ```text
@@ -88,12 +88,12 @@ Android ──► UI
 | DB | SQLite (`Microsoft.Data.Sqlite`) + Dapper | Nhẹ, 1 file |
 | Crypto | ECDSA P-256, SHA-256, TLS 1.3 | Có sẵn trong BCL |
 | Logging | Serilog | File xoay vòng |
-| Test | xUnit v3 (Microsoft.Testing.Platform), `Assert` có sẵn | Không thêm thư viện assertion; `dotnet test --solution Shorekeeper.sln` |
+| Test | xUnit v3 (Microsoft.Testing.Platform), `Assert` có sẵn | Không thêm thư viện assertion; `dotnet test --solution Shore.sln` |
 | Installer | WiX (MSI) | GPO/Intune, tham số lúc cài |
 
 ## 5. Mô hình tiến trình
 
-- **Một tiến trình / người dùng Windows**. Chặn chạy trùng bằng named `Mutex` + named pipe. Lần mở thứ hai (vd: "Gửi bằng Shorekeeper" từ Explorer) chuyển đường dẫn file cho tiến trình đang chạy.
+- **Một tiến trình / người dùng Windows**. Chặn chạy trùng bằng named `Mutex` + named pipe. Lần mở thứ hai (vd: "Gửi bằng Shore" từ Explorer) chuyển đường dẫn file cho tiến trình đang chạy.
 - Đóng cửa sổ thì thu xuống tray, Engine vẫn chạy (để nhận file, để Host nhóm tiếp tục hoạt động).
 - **Thoát app hẳn** thì mọi lượt tải đang chạy chuyển Lỗi; offer của mình tạm không tải được (vẫn mở, sẽ phục vụ lại khi mở app nếu chưa hết hạn); nhóm mình Host hiện "Host offline".
 
@@ -152,7 +152,7 @@ sequenceDiagram
 
 ## 9. Port sang Linux/macOS
 
-Từ M6b, `Shorekeeper.Desktop` build được cho Linux/macOS (`dotnet publish src/Shorekeeper.Desktop -r linux-x64` hoặc `-r osx-arm64`, chạy được cả từ Windows): khi đích không phải Windows, project dùng `net10.0` và không tham chiếu `Platform.Windows`. Core + Engine test chạy trên Linux (WSL Ubuntu): pass hết trừ các test chỉ đúng với Windows (multicast trên địa chỉ loopback riêng, khóa file đang ghi).
+Từ M6b, `Shore.Desktop` build được cho Linux/macOS (`dotnet publish src/Shore.Desktop -r linux-x64` hoặc `-r osx-arm64`, chạy được cả từ Windows): khi đích không phải Windows, project dùng `net10.0` và không tham chiếu `Platform.Windows`. Core + Engine test chạy trên Linux (WSL Ubuntu): pass hết trừ các test chỉ đúng với Windows (multicast trên địa chỉ loopback riêng, khóa file đang ghi).
 
 | Phần | Windows | Linux/macOS hiện tại | Linux/macOS sau này |
 |---|---|---|---|

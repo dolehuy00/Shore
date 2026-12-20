@@ -30,12 +30,12 @@ jobs:
       - name: Android workload and SDK
         run: |
           dotnet workload install android
-          dotnet build src/Shorekeeper.Android -t:InstallAndroidDependencies "-p:AndroidSdkDirectory=$env:ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
+          dotnet build src/Shore.Android -t:InstallAndroidDependencies "-p:AndroidSdkDirectory=$env:ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
 
       - name: Version
         id: version
         run: |
-          $version = (dotnet msbuild src/Shorekeeper.Core -getProperty:Version).Trim()
+          $version = (dotnet msbuild src/Shore.Core -getProperty:Version).Trim()
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
             throw "Tag $env:GITHUB_REF_NAME does not match Version $version in Directory.Build.props."
           }
@@ -46,12 +46,12 @@ jobs:
 
       - name: APK
         env:
-          SHOREKEEPER_KEYSTORE_BASE64: ${{ secrets.SHOREKEEPER_KEYSTORE_BASE64 }}
-          SHOREKEEPER_KEYSTORE_PASSWORD: ${{ secrets.SHOREKEEPER_KEYSTORE_PASSWORD }}
+          SHORE_KEYSTORE_BASE64: ${{ secrets.SHOREKEEPER_KEYSTORE_BASE64 }}
+          SHORE_KEYSTORE_PASSWORD: ${{ secrets.SHOREKEEPER_KEYSTORE_PASSWORD }}
         run: |
-          $env:SHOREKEEPER_KEYSTORE = Join-Path $env:RUNNER_TEMP 'release.keystore'
-          [IO.File]::WriteAllBytes($env:SHOREKEEPER_KEYSTORE, [Convert]::FromBase64String($env:SHOREKEEPER_KEYSTORE_BASE64))
-          try { deploy/build-apk.ps1 } finally { Remove-Item $env:SHOREKEEPER_KEYSTORE -Force }
+          $env:SHORE_KEYSTORE = Join-Path $env:RUNNER_TEMP 'release.keystore'
+          [IO.File]::WriteAllBytes($env:SHORE_KEYSTORE, [Convert]::FromBase64String($env:SHORE_KEYSTORE_BASE64))
+          try { deploy/build-apk.ps1 } finally { Remove-Item $env:SHORE_KEYSTORE -Force }
 
       - name: Checksums
         run: |
@@ -64,11 +64,11 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem artifacts/release).FullName --title "Shorekeeper ${{ steps.version.outputs.version }}" --notes-file deploy/release-notes.md
+        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem artifacts/release).FullName --title "Shore ${{ steps.version.outputs.version }}" --notes-file deploy/release-notes.md
 
       - name: Upload build
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
-          name: shorekeeper-${{ steps.version.outputs.version }}
+          name: shore-${{ steps.version.outputs.version }}
           path: artifacts/release

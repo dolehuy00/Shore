@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What the desktop and Android apps share (docs/02-architecture.md): view models of the pages that look the same on
+    both, the look (Themes), and the AXAML translation and language and theme choices.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Shore.UI</RootNamespace>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shore.Engine\Shore.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Both apps (assemblies Shore and Shore.Android) and the tests call what the view models keep internal. -->
+    <InternalsVisibleTo Include="Shore" />
+    <InternalsVisibleTo Include="Shore.Android" />
+    <InternalsVisibleTo Include="Shore.UI.Tests" />
+  </ItemGroup>
+
+</Project>

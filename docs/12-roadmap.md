@@ -97,7 +97,7 @@ Kế hoạch ban đầu:
 
 - Windows toast không cần package identity (ADR-012): file gửi đến [Tải] [Bỏ qua] [Xem], xin vào nhóm [Duyệt] [Từ chối], lời mời [Đồng ý] [Từ chối]; toast bị tắt thì dùng cửa sổ nhỏ như cũ.
 - Cửa sổ **Gửi nhanh**: phím tắt `Ctrl+Alt+S` (tắt được trong Cài đặt), menu tray; thả/chọn file, chọn liên hệ + người cùng nhóm (gửi gần đây ở trên), một offer cho mỗi nhóm.
-- Menu chuột phải **"Gửi bằng Shorekeeper…"** (verb cổ điển do MSI ghi, file + thư mục), `--send`; app đang chạy gom các mục vào một cửa sổ.
+- Menu chuột phải **"Gửi bằng Shore…"** (verb cổ điển do MSI ghi, file + thư mục), `--send`; app đang chạy gom các mục vào một cửa sổ.
 - Interface `INotifier`, `IGlobalHotkey` trong Core (cho bản Linux/macOS sau này).
 - **Chưa làm:** menu cấp 1 trên Windows 11 (cần ký số); thử trên máy thật: toast, menu Explorer sau khi cài MSI, chọn 100+ file.
 
@@ -110,7 +110,7 @@ Kế hoạch ban đầu:
 
 ### Nhật ký kiểm tra ✅ (2026-10-23)
 
-- GPO `AuditLog` (+ ADMX): ghi vào Windows Event Log (Application, nguồn `Shorekeeper`, MSI đăng ký) gửi/nhận file kèm SHA-256, từ chối, liên hệ, vào/rời nhóm ([11 §9](11-windows-deployment.md)). Không ghi nội dung tin nhắn.
+- GPO `AuditLog` (+ ADMX): ghi vào Windows Event Log (Application, nguồn `Shore`, MSI đăng ký) gửi/nhận file kèm SHA-256, từ chối, liên hệ, vào/rời nhóm ([11 §9](11-windows-deployment.md)). Không ghi nội dung tin nhắn.
 - **Chưa làm:** cài MSI thật rồi gom sự kiện bằng Windows Event Forwarding.
 
 ## M7 — Android ✅ (A0–A6, 2026-10-16)

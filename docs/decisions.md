@@ -158,8 +158,8 @@ Mỗi mục: **Bối cảnh → Quyết định → Hệ quả**. Trạng thái:
 **Bối cảnh:** Kế hoạch ban đầu dùng sparse MSIX để có package identity, từ đó có toast "chuẩn" và menu cấp 1 trên Windows 11 (`IExplorerCommand`). Sparse package chỉ đăng ký được khi có chữ ký từ chứng chỉ máy tin cậy; dự án chưa ký số (11 §7). Cài cert tự ký vào máy người dùng thì đổi một lỗ hổng lấy một tính năng.
 
 **Quyết định:**
-- Toast: đăng ký app id `Shorekeeper` (tên + icon) dưới `HKCU\Software\Classes\AppUserModelId`, gửi toast bằng WinRT (`ToastNotificationManager`, TFM `net10.0-windows10.0.19041.0`). Nút bấm về qua sự kiện `Activated` khi app đang chạy; không đăng ký COM activator. Không hiện được toast (bị tắt, lỗi) → cửa sổ nhỏ như cũ.
-- Explorer: verb cổ điển `HKLM\Software\Classes\{*,Directory}\shell\Shorekeeper.Send` (do MSI ghi, `MultiSelectModel=Player`) → `Shorekeeper.exe --send "<path>"`. Mỗi mục một tiến trình; tiến trình phụ chuyển đường dẫn cho bản đang chạy qua named pipe, bản đang chạy gom vào một cửa sổ Gửi nhanh.
+- Toast: đăng ký app id `Shore` (tên + icon) dưới `HKCU\Software\Classes\AppUserModelId`, gửi toast bằng WinRT (`ToastNotificationManager`, TFM `net10.0-windows10.0.19041.0`). Nút bấm về qua sự kiện `Activated` khi app đang chạy; không đăng ký COM activator. Không hiện được toast (bị tắt, lỗi) → cửa sổ nhỏ như cũ.
+- Explorer: verb cổ điển `HKLM\Software\Classes\{*,Directory}\shell\Shore.Send` (do MSI ghi, `MultiSelectModel=Player`) → `Shore.exe --send "<path>"`. Mỗi mục một tiến trình; tiến trình phụ chuyển đường dẫn cho bản đang chạy qua named pipe, bản đang chạy gom vào một cửa sổ Gửi nhanh.
 - MSI dùng codepage 65001 để ghi được chữ tiếng Việt vào registry.
 
 **Hệ quả:**
@@ -207,12 +207,12 @@ Mỗi mục: **Bối cảnh → Quyết định → Hệ quả**. Trạng thái:
 
 **Trạng thái:** Chấp nhận (A1)
 
-**Bối cảnh:** Kestrel / ASP.NET Core không chạy trên Android ([14](14-android.md) R1), mà Engine phải dùng chung cho desktop và Android. API của Shorekeeper nhỏ (19 route, JSON, `Range`, long-poll) và chỉ chính app gọi.
+**Bối cảnh:** Kestrel / ASP.NET Core không chạy trên Android ([14](14-android.md) R1), mà Engine phải dùng chung cho desktop và Android. API của Shore nhỏ (19 route, JSON, `Range`, long-poll) và chỉ chính app gọi.
 
 **Quyết định:**
 - Route và kiểm tra quyền chuyển từ minimal API + middleware sang `PeerApi` (không phụ thuộc server). Handler nhận `PeerRequest`, trả `PeerResponse` (JSON, problem, rỗng, file).
 - `MiniHttpServer`: HTTP/1.1 tối giản trên `SslStream` (mTLS bắt buộc), đủ cho những gì `PeerClient` gửi. Là server mặc định của Engine.
-- Kestrel giữ ở project riêng `Shorekeeper.Engine.Kestrel`, chỉ chuyển request sang `PeerApi`; test chạy với cả hai.
+- Kestrel giữ ở project riêng `Shore.Engine.Kestrel`, chỉ chuyển request sang `PeerApi`; test chạy với cả hai.
 
 **Hệ quả:**
 - ✅ Engine chạy được trên Android; một bộ route + quyền cho mọi nền tảng.

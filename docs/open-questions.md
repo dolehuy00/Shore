@@ -12,7 +12,7 @@
 | Q6/Q8 | Hạn file / người nhận có giữ file không? | File đã nhận là **vĩnh viễn**. Chỉ có **offer** hết hạn (người chưa tải thì không tải được nữa) |
 | Q7 | Có cần **audit log** cho bộ phận bảo mật không? | **Cần** (2026-10-23): GPO `AuditLog` bật, ghi vào Windows Event Log; chỉ chuyện gửi/nhận file, liên hệ và nhóm, không ghi nội dung tin nhắn → [11 §9](11-windows-deployment.md) |
 | Q9 | Nhóm phức tạp? | Nhóm chỉ là danh sách thành viên: xin vào → Host duyệt → ADR-004 |
-| Q11 | Tên hiển thị: "Shorekeeper" hay tên tiếng Việt? | **Giữ "Shorekeeper"** (2026-10-23) |
+| Q11 | Tên hiển thị: "Shorekeeper" hay tên tiếng Việt? | **Giữ "Shorekeeper"** (2026-10-23); **đổi thành "Shore"** trên toàn dự án (2026-12-20), kể cả thư mục dữ liệu, package Android, khóa GPO và chuỗi giao thức: bản mới không nói chuyện được với bản cũ và không đọc dữ liệu của nó |
 | Q12 | IPv6? | **Tạm chưa**: chỉ IPv4 (2026-10-23) |
 | Q13 | Công ty có **AD CS** không? | **Chưa có** (2026-10-23): chỉ AD mức 1–2; mức 3–4 hoãn → ADR-008 |
 | Q14 | Đọc thẳng file gốc hay luôn snapshot? | **Đọc thẳng** mặc định; snapshot khi file bị khóa hoặc bật tùy chọn |

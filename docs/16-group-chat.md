@@ -86,8 +86,8 @@ Thành viên một **Nhóm** nhắn cho cả nhóm văn bản và tin nhắn tho
   2. `sig` đúng với `authorKey`.
 
   Như vậy không cần đã Kết nối hay từng gặp tác giả.
-- Phần được ký là chuỗi byte cố định: tiền tố phiên bản (`shorekeeper-group-chat/1`), rồi lần lượt `groupId`, `id`, `authorId`, `sentAt` (ms), `kind`, `text`, `durationMs`, `wave`, SHA-256 của `audio`. Mỗi trường có độ dài đi trước, để không ghép nhầm hai trường thành một.
-- **Lệnh thu hồi** ký `shorekeeper-group-recall/1`, `groupId`, `id`, `authorId`, `sentAt` của tin: người chuyển hộ không đổi được tin đã thu hồi nằm ở đâu.
+- Phần được ký là chuỗi byte cố định: tiền tố phiên bản (`shore-group-chat/1`), rồi lần lượt `groupId`, `id`, `authorId`, `sentAt` (ms), `kind`, `text`, `durationMs`, `wave`, SHA-256 của `audio`. Mỗi trường có độ dài đi trước, để không ghép nhầm hai trường thành một.
+- **Lệnh thu hồi** ký `shore-group-recall/1`, `groupId`, `id`, `authorId`, `sentAt` của tin: người chuyển hộ không đổi được tin đã thu hồi nằm ở đâu.
 - Tin ký sai hay khóa không khớp thì bỏ, và ghi log người chuyển tới.
 
 ### 3.6 Chuyển hộ và tin cũ

@@ -10,7 +10,7 @@
 | Chứng chỉ | X.509 tự ký, dùng cho TLS server & client, hiệu lực 20 năm |
 | **DeviceId** | `base32(SHA-256(SubjectPublicKeyInfo))`, chữ thường, 52 ký tự |
 | Hiển thị rút gọn | 8 ký tự đầu: `k3f9-2mxa` |
-| Lưu trữ | PFX mã hóa **DPAPI (CurrentUser)** tại `%LOCALAPPDATA%\Shorekeeper\identity.pfx.dpapi` |
+| Lưu trữ | PFX mã hóa **DPAPI (CurrentUser)** tại `%LOCALAPPDATA%\Shore\identity.pfx.dpapi` |
 
 - DeviceId gắn chặt với khóa. Muốn mạo danh thì phải có private key.
 - Cài lại Windows sẽ sinh DeviceId mới, và phải kết nối lại (có cảnh báo, xem §4.3), trừ khi khôi phục từ bản sao lưu (§1.1).
@@ -105,7 +105,7 @@ Liên hệ Trusted xuất hiện với DeviceId khác (cùng tên, cùng máy) t
 Máy tính hiện mã QR (Xóm → **Mã QR**), điện thoại quét (Xóm → + → **Quét mã QR**, trình quét của Google Play services, app không cần quyền camera):
 
 ```text
-shorekeeper://pair?id=<DeviceId máy tính>&a=<ip:port>,<ip:port>&k=<lời mời>
+shore://pair?id=<DeviceId máy tính>&a=<ip:port>,<ip:port>&k=<lời mời>
 ```
 
 - **Lời mời**: 16 byte ngẫu nhiên (base64url), chỉ nằm trong bộ nhớ máy tính, **dùng một lần**, hết hạn sau 10 phút hoặc khi đóng cửa sổ mã QR (cửa sổ tự làm mới trước khi hết hạn, và sau mỗi lần có máy dùng).
@@ -147,7 +147,7 @@ shorekeeper://pair?id=<DeviceId máy tính>&a=<ip:port>,<ip:port>&k=<lời mời
 
 ## 7. Chính sách IT (GPO)
 
-| Khóa (`HKLM\Software\Policies\Shorekeeper`) | Kiểu | Ý nghĩa |
+| Khóa (`HKLM\Software\Policies\Shore`) | Kiểu | Ý nghĩa |
 |---|---|---|
 | `ApplyMarkOfTheWeb` | dword | Gắn MOTW cho file nhận |
 | `MaxOfferSizeGB` | dword | Giới hạn tổng size mỗi offer |

@@ -4,7 +4,7 @@
 
 ## 1. Mục tiêu
 
-Hai người đã Kết nối nhắn cho nhau **văn bản** và **tin nhắn thoại** ngay trong Shorekeeper, trên máy tính và điện thoại. Cùng nguyên tắc với gửi file: không có server, chỉ gửi thẳng giữa hai máy, chỉ Trusted.
+Hai người đã Kết nối nhắn cho nhau **văn bản** và **tin nhắn thoại** ngay trong Shore, trên máy tính và điện thoại. Cùng nguyên tắc với gửi file: không có server, chỉ gửi thẳng giữa hai máy, chỉ Trusted.
 
 | Có | Không (để sau hoặc không làm) |
 |---|---|
@@ -81,7 +81,7 @@ Hiện dưới bong bóng, sau giờ gửi ("09:29 · Đã xem"): "Chờ gửi" 
 }
 ```
 
-Trường lạ thì bỏ qua, `kind` lạ thì hiện "Tin nhắn này cần bản Shorekeeper mới hơn", để thêm loại tin sau không làm hỏng bản cũ.
+Trường lạ thì bỏ qua, `kind` lạ thì hiện "Tin nhắn này cần bản Shore mới hơn", để thêm loại tin sau không làm hỏng bản cũ.
 
 ## 5. Lưu trữ
 

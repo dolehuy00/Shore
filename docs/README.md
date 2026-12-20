@@ -1,6 +1,6 @@
-# Shorekeeper — Tài liệu thiết kế
+# Shore — Tài liệu thiết kế
 
-> **Shorekeeper** là ứng dụng gửi file ngang hàng (P2P) trong mạng LAN công ty.
+> **Shore** là ứng dụng gửi file ngang hàng (P2P) trong mạng LAN công ty.
 > Mỗi máy cài app, tự nhìn thấy nhau. **Người gửi** kéo thả file vào những người mình chọn;
 > **người nhận** thấy file trong Hộp nhận và tự quyết có tải hay không. Tải xong thì file là của họ.
 > **Nhóm** là danh sách người: ai muốn vào thì xin, người tạo nhóm (Host) duyệt.
@@ -47,7 +47,7 @@
 
 | Thuật ngữ | Nghĩa |
 |---|---|
-| **Peer / Thiết bị** | Một máy cài Shorekeeper. |
+| **Peer / Thiết bị** | Một máy cài Shore. |
 | **DeviceId** | Định danh thiết bị = hash của public key. Không giả mạo được. |
 | **Presence** | Tín hiệu "tôi đang online" + thông tin liên lạc của một peer. |
 | **Unknown** | Peer chưa được xác nhận. Chỉ được xin kết nối / xin vào nhóm. |

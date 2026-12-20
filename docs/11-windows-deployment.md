@@ -11,25 +11,25 @@
 
 ## 2. Gói cài đặt
 
-Một gói duy nhất: **`Shorekeeper-<version>-x64.msi`** (WiX v5, ADR-006), **per-machine**: cài vào `C:\Program Files\Shorekeeper`, cần admin. Không có bản per-user.
+Một gói duy nhất: **`Shore-<version>-x64.msi`** (WiX v5, ADR-006), **per-machine**: cài vào `C:\Program Files\Shore`, cần admin. Không có bản per-user.
 
 ```bash
-msiexec /i Shorekeeper-0.1.0-x64.msi /qn AUTOSTART=1 BRIDGE_ADDRESSES="PC-BUILD-01" DOWNLOAD_DIR="D:\Shorekeeper"
+msiexec /i Shore-0.1.0-x64.msi /qn AUTOSTART=1 BRIDGE_ADDRESSES="PC-BUILD-01" DOWNLOAD_DIR="D:\Shore"
 ```
 
 | Thuộc tính | Mặc định | Ý nghĩa |
 |---|---|---|
 | `AUTOSTART` | 1 | Khởi động cùng Windows cho mọi người dùng (§6) |
 | `FIREWALL_RULES` | 1 | Tạo rule firewall (§3). `0` nếu IT tự đẩy rule |
-| `DOWNLOAD_DIR` | (trống = Downloads\Shorekeeper) | Thư mục nhận. Ghi như GPO `DownloadDirectory`: người dùng không đổi được |
+| `DOWNLOAD_DIR` | (trống = Downloads\Shore) | Thư mục nhận. Ghi như GPO `DownloadDirectory`: người dùng không đổi được |
 | `BRIDGE_ADDRESSES` | (trống) | Bridge biết trước, nhiều máy cách nhau bằng `;`. Ghi như GPO `BridgeAddresses` |
 
 - Thuộc tính **không được nhớ**: khi nâng cấp phải truyền lại (IT thường dùng lại cùng lệnh).
-- App chạy theo từng người dùng, dữ liệu ở `%LOCALAPPDATA%\Shorekeeper` ([09](09-data-storage.md)). Gỡ cài đặt không xóa dữ liệu này.
-- Nâng cấp / gỡ: Shorekeeper đang chạy (của mọi người dùng trên máy) bị đóng để thay file. Lượt tải đang dở phải tải lại (ADR-007).
+- App chạy theo từng người dùng, dữ liệu ở `%LOCALAPPDATA%\Shore` ([09](09-data-storage.md)). Gỡ cài đặt không xóa dữ liệu này.
+- Nâng cấp / gỡ: Shore đang chạy (của mọi người dùng trên máy) bị đóng để thay file. Lượt tải đang dở phải tải lại (ADR-007).
 - Shortcut trong Start menu cho mọi người dùng.
-- Menu chuột phải **"Gửi bằng Shorekeeper…"** cho file và thư mục, cho mọi người dùng (Windows 11: trong "Show more options"; ADR-012). Gỡ cài đặt thì menu mất theo.
-- Toast: app tự đăng ký tên + icon dưới `HKCU\Software\Classes\AppUserModelId\Shorekeeper` lần đầu cần hiện thông báo. Người dùng tắt/bật trong Settings → System → Notifications.
+- Menu chuột phải **"Gửi bằng Shore…"** cho file và thư mục, cho mọi người dùng (Windows 11: trong "Show more options"; ADR-012). Gỡ cài đặt thì menu mất theo.
+- Toast: app tự đăng ký tên + icon dưới `HKCU\Software\Classes\AppUserModelId\Shore` lần đầu cần hiện thông báo. Người dùng tắt/bật trong Settings → System → Notifications.
 
 ### 2.1 Build
 
@@ -37,7 +37,7 @@ msiexec /i Shorekeeper-0.1.0-x64.msi /qn AUTOSTART=1 BRIDGE_ADDRESSES="PC-BUILD-
 powershell -ExecutionPolicy Bypass -File deploy/build-msi.ps1
 ```
 
-Script `dotnet publish` app self-contained `win-x64` vào `artifacts/publish/win-x64`, rồi đóng gói thư mục đó bằng `deploy/msi/Shorekeeper.Installer.wixproj` thành `artifacts/msi/`. Mọi file trong thư mục publish đều vào MSI. Project installer không nằm trong `Shorekeeper.sln`, vì nó cần bước publish chạy trước.
+Script `dotnet publish` app self-contained `win-x64` vào `artifacts/publish/win-x64`, rồi đóng gói thư mục đó bằng `deploy/msi/Shore.Installer.wixproj` thành `artifacts/msi/`. Mọi file trong thư mục publish đều vào MSI. Project installer không nằm trong `Shore.sln`, vì nó cần bước publish chạy trước.
 
 ## 3. Firewall
 
@@ -45,17 +45,17 @@ Nguyên nhân số 1 của "không thấy nhau".
 
 | Rule | Hướng | Giao thức / cổng | Chương trình | Profile |
 |---|---|---|---|---|
-| Shorekeeper (Domain) | Inbound | Mọi giao thức, mọi cổng | `C:\Program Files\Shorekeeper\Shorekeeper.exe` | Domain |
-| Shorekeeper (Private) | Inbound | Mọi giao thức, mọi cổng | như trên | Private |
+| Shore (Domain) | Inbound | Mọi giao thức, mọi cổng | `C:\Program Files\Shore\Shore.exe` | Domain |
+| Shore (Private) | Inbound | Mọi giao thức, mọi cổng | như trên | Private |
 
 - Rule gắn theo **đường dẫn chương trình**, không theo cổng: cổng động (phiên người dùng thứ 2) và cổng đổi qua GPO vẫn được phép. Một rule cho mỗi profile vì WiX chỉ nhận một profile mỗi rule.
-- **Không** mở cho Public. Mạng hiện tại là Public mà không rule nào cho Shorekeeper vào trên Public thì Chẩn đoán báo lỗi (đỏ nếu chỉ có mạng Public, vàng nếu còn mạng khác) và hướng dẫn. Người dùng đã cho phép Public (hộp thoại firewall của Windows tạo thêm rule Public) thì báo xanh. App **không tự đổi** cài đặt hệ thống.
+- **Không** mở cho Public. Mạng hiện tại là Public mà không rule nào cho Shore vào trên Public thì Chẩn đoán báo lỗi (đỏ nếu chỉ có mạng Public, vàng nếu còn mạng khác) và hướng dẫn. Người dùng đã cho phép Public (hộp thoại firewall của Windows tạo thêm rule Public) thì báo xanh. App **không tự đổi** cài đặt hệ thống.
 - `IFirewallInspector` đọc trạng thái qua COM `INetFwPolicy2` để hiển thị trong màn hình Chẩn đoán.
 - IT có thể tự đẩy rule qua GPO (`FIREWALL_RULES=0`).
 
 ## 4. Chính sách nhóm (ADMX)
 
-Template nằm ở `deploy/admx/`: `Shorekeeper.admx` + `en-US\Shorekeeper.adml` + `vi-VN\Shorekeeper.adml`. Chép vào `C:\Windows\PolicyDefinitions` (hoặc central store của domain). Mọi chính sách có ở cả Computer và User Configuration. Registry: `HKLM\Software\Policies\Shorekeeper` (ưu tiên) và `HKCU\...`.
+Template nằm ở `deploy/admx/`: `Shore.admx` + `en-US\Shore.adml` + `vi-VN\Shore.adml`. Chép vào `C:\Windows\PolicyDefinitions` (hoặc central store của domain). Mọi chính sách có ở cả Computer và User Configuration. Registry: `HKLM\Software\Policies\Shore` (ưu tiên) và `HKCU\...`.
 
 | Chính sách | Kiểu | Mô tả | Trạng thái |
 |---|---|---|---|
@@ -83,7 +83,7 @@ Thiết lập bị chính sách khóa thì hiển thị xám kèm 🔒 *"Do qu�
 
 ## 6. Khởi động cùng Windows
 
-MSI ghi `HKLM\Software\Microsoft\Windows\CurrentVersion\Run\Shorekeeper = "C:\Program Files\Shorekeeper\Shorekeeper.exe" --background` (khi `AUTOSTART=1`) → mọi người dùng đăng nhập đều có app chạy thẳng xuống tray. Từng người tắt được trong Task Manager → Startup apps.
+MSI ghi `HKLM\Software\Microsoft\Windows\CurrentVersion\Run\Shore = "C:\Program Files\Shore\Shore.exe" --background` (khi `AUTOSTART=1`) → mọi người dùng đăng nhập đều có app chạy thẳng xuống tray. Từng người tắt được trong Task Manager → Startup apps.
 
 ## 7. Ký số & cập nhật
 
@@ -106,7 +106,7 @@ MSI ghi `HKLM\Software\Microsoft\Windows\CurrentVersion\Run\Shorekeeper = "C:\Pr
 
 Cho bộ phận bảo mật (Q7, 2026-10-23). **Tắt mặc định**; IT bật bằng chính sách `AuditLog` = `1`, người dùng không tắt được. Mọi phiên người dùng trên máy đều ghi.
 
-- **Ghi ở đâu:** Windows Event Log, log **Application**, nguồn **`Shorekeeper`**. Người dùng thường không xóa được log này, và IT gom về một chỗ như mọi sự kiện khác (Windows Event Forwarding, Splunk, Wazuh…). Đăng ký nguồn cần quyền admin nên MSI làm (§2); bản không cài bằng MSI không ghi được, app chỉ ghi lỗi vào log của mình.
+- **Ghi ở đâu:** Windows Event Log, log **Application**, nguồn **`Shore`**. Người dùng thường không xóa được log này, và IT gom về một chỗ như mọi sự kiện khác (Windows Event Forwarding, Splunk, Wazuh…). Đăng ký nguồn cần quyền admin nên MSI làm (§2); bản không cài bằng MSI không ghi được, app chỉ ghi lỗi vào log của mình.
 - **Mỗi sự kiện** là một dòng JSON: `event`, `at` (UTC), `user` (tài khoản Windows `DOMAIN\user`), `device` (DeviceId máy này), rồi chi tiết. Người được nhắc tới ghi `{ id, name }` (DeviceId và tên: tên liên hệ, tên trong nhóm hoặc tên nó quảng bá); nhóm ghi `{ id, name }`.
 - **Không bao giờ ghi nội dung tin nhắn**, kể cả chữ gửi bằng "Gửi văn bản" (chỉ ghi `text: true`).
 - Android không có GPO nên không ghi.

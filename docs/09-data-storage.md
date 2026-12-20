@@ -3,9 +3,9 @@
 ## 1. Thư mục (theo từng người dùng Windows)
 
 ```text
-%LOCALAPPDATA%\Shorekeeper\
+%LOCALAPPDATA%\Shore\
 ├── identity.pfx.dpapi              ← khóa thiết bị (DPAPI CurrentUser)
-├── shorekeeper.db                  ← SQLite (WAL)
+├── shore.db                  ← SQLite (WAL)
 ├── settings.json                   ← cài đặt người dùng (GPO ghi đè); mật khẩu nghe chỉ ở dạng hash
 ├── audio-passwords.bin             ← mật khẩu nghe đã dùng được, theo máy phát (DPAPI CurrentUser)
 ├── directory.json, avatar.img      ← hồ sơ AD lần đọc gần nhất (tên, phòng ban, ảnh), M6b
@@ -14,15 +14,15 @@
 ├── snapshots\{offerId}\...         ← bản sao tạm; xóa khi offer đóng
 ├── previews\{người gửi}\{offerId}\… ← bản nhỏ của ảnh chưa tải (docs/19-transfers-preview.md §7)
 ├── chat\voice\{id}.ogg              ← tin nhắn thoại gửi và nhận (docs/15-chat.md §3)
-└── logs\shorekeeper-YYYYMMDD.log
+└── logs\shore-YYYYMMDD.log
 
-%USERPROFILE%\Downloads\Shorekeeper\   ← file nhận được (vĩnh viễn, app không tự xóa)
+%USERPROFILE%\Downloads\Shore\   ← file nhận được (vĩnh viễn, app không tự xóa)
 ```
 
 ## 2. SQLite
 
 - WAL, `synchronous=NORMAL`, một connection ghi qua hàng đợi, nhiều connection đọc.
-- Migration: bảng `SchemaVersion` + script nhúng `src/Shorekeeper.Engine/Storage/Migrations/NNNN_mo_ta.sql`, mỗi script một transaction. Schema dưới đây là `0001_initial.sql`. Trước bản phát hành đầu tiên có thể sửa thẳng file này; sau đó chỉ thêm migration mới.
+- Migration: bảng `SchemaVersion` + script nhúng `src/Shore.Engine/Storage/Migrations/NNNN_mo_ta.sql`, mỗi script một transaction. Schema dưới đây là `0001_initial.sql`. Trước bản phát hành đầu tiên có thể sửa thẳng file này; sau đó chỉ thêm migration mới.
 - Thời gian là `INTEGER` Unix ms UTC.
 
 ```sql

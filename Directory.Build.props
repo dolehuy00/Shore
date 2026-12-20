@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
-    <Product>Shorekeeper</Product>
+    <Product>Shore</Product>
     <Version>0.1.0</Version>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- Lets the whole solution build on Linux/macOS too (the Windows-only projects compile, their tests need Windows). -->

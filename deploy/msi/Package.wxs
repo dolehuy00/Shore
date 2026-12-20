@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Per-machine MSI (docs/11-windows-deployment.md §2). The app itself runs per user and keeps its data
-  in %LOCALAPPDATA%\Shorekeeper, so nothing here touches user data and uninstalling leaves it in place.
+  in %LOCALAPPDATA%\Shore, so nothing here touches user data and uninstalling leaves it in place.
 
-  msiexec /i Shorekeeper-x.y.z-x64.msi /qn AUTOSTART=1 FIREWALL_RULES=1 DOWNLOAD_DIR="D:\Nhan" BRIDGE_ADDRESSES="PC-BUILD-01"
+  msiexec /i Shore-x.y.z-x64.msi /qn AUTOSTART=1 FIREWALL_RULES=1 DOWNLOAD_DIR="D:\Nhan" BRIDGE_ADDRESSES="PC-BUILD-01"
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:fire="http://wixtoolset.org/schemas/v4/wxs/firewall"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
-  <Package Name="Shorekeeper"
-           Manufacturer="Shorekeeper"
+  <Package Name="Shore"
+           Manufacturer="Shore"
            Version="$(ProductVersion)"
            UpgradeCode="4D171F29-5352-48D3-B227-1575A2BBE622"
            Scope="perMachine"
            Codepage="65001">
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Shorekeeper is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Shore is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- Command-line options. They are not remembered: pass them again when upgrading. -->
@@ -28,27 +28,27 @@
     <Property Id="ARPNOMODIFY" Value="1" />
 
     <!-- Logo for the Start menu shortcut (advertised shortcuts need their own) and Settings → Apps: the exe's own icon. -->
-    <Icon Id="Shorekeeper.exe" SourceFile="$(AppPublishDir)Shorekeeper.exe" />
-    <Property Id="ARPPRODUCTICON" Value="Shorekeeper.exe" />
+    <Icon Id="Shore.exe" SourceFile="$(AppPublishDir)Shore.exe" />
+    <Property Id="ARPPRODUCTICON" Value="Shore.exe" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="Shorekeeper" />
+      <Directory Id="INSTALLFOLDER" Name="Shore" />
     </StandardDirectory>
 
     <!-- Running copies (one per signed-in user) hold their files open: close them for upgrades and uninstall. -->
-    <util:CloseApplication Id="CloseShorekeeper" Target="Shorekeeper.exe" TerminateProcess="1" RebootPrompt="no" />
+    <util:CloseApplication Id="CloseShore" Target="Shore.exe" TerminateProcess="1" RebootPrompt="no" />
 
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Component Id="MainExecutable">
-        <File Id="ShorekeeperExe" Source="$(AppPublishDir)Shorekeeper.exe" KeyPath="yes">
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Shorekeeper" WorkingDirectory="INSTALLFOLDER" Advertise="yes"
-                    Icon="Shorekeeper.exe" />
+        <File Id="ShoreExe" Source="$(AppPublishDir)Shore.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Shore" WorkingDirectory="INSTALLFOLDER" Advertise="yes"
+                    Icon="Shore.exe" />
         </File>
       </Component>
 
       <!-- Everything else the self-contained publish produced (runtime, Avalonia, SQLite…). -->
       <Files Include="$(AppPublishDir)**">
-        <Exclude Files="$(AppPublishDir)Shorekeeper.exe" />
+        <Exclude Files="$(AppPublishDir)Shore.exe" />
       </Files>
     </ComponentGroup>
 
@@ -57,69 +57,69 @@
       and ports changed by policy keep working. Domain and Private networks only, never Public (§3).
     -->
     <Component Id="FirewallRule" Directory="INSTALLFOLDER" Condition="FIREWALL_RULES = 1">
-      <RegistryValue Root="HKLM" Key="Software\Shorekeeper\Installer" Name="FirewallRule" Type="integer" Value="1" KeyPath="yes" />
-      <fire:FirewallException Id="ShorekeeperDomain"
-                              Name="Shorekeeper (Domain)"
-                              Description="Shorekeeper: discovery (UDP) and file transfer (HTTPS) in the local network."
-                              Program="[#ShorekeeperExe]"
+      <RegistryValue Root="HKLM" Key="Software\Shore\Installer" Name="FirewallRule" Type="integer" Value="1" KeyPath="yes" />
+      <fire:FirewallException Id="ShoreDomain"
+                              Name="Shore (Domain)"
+                              Description="Shore: discovery (UDP) and file transfer (HTTPS) in the local network."
+                              Program="[#ShoreExe]"
                               Profile="domain"
                               Scope="any" />
-      <fire:FirewallException Id="ShorekeeperPrivate"
-                              Name="Shorekeeper (Private)"
-                              Description="Shorekeeper: discovery (UDP) and file transfer (HTTPS) in the local network."
-                              Program="[#ShorekeeperExe]"
+      <fire:FirewallException Id="ShorePrivate"
+                              Name="Shore (Private)"
+                              Description="Shore: discovery (UDP) and file transfer (HTTPS) in the local network."
+                              Program="[#ShoreExe]"
                               Profile="private"
                               Scope="any" />
     </Component>
 
     <!-- Starts minimized to the tray for everyone who signs in on this PC; users can turn it off in Task Manager. -->
     <Component Id="AutoStart" Directory="INSTALLFOLDER" Condition="AUTOSTART = 1">
-      <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Shorekeeper"
-                     Type="string" Value="&quot;[INSTALLFOLDER]Shorekeeper.exe&quot; --background" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Shore"
+                     Type="string" Value="&quot;[INSTALLFOLDER]Shore.exe&quot; --background" KeyPath="yes" />
     </Component>
 
     <!-- Same effect as the matching Group Policy (the setting is locked for users); removed on uninstall. -->
     <Component Id="DownloadDirectoryPolicy" Directory="INSTALLFOLDER" Condition="DOWNLOAD_DIR">
-      <RegistryValue Root="HKLM" Key="Software\Policies\Shorekeeper" Name="DownloadDirectory"
+      <RegistryValue Root="HKLM" Key="Software\Policies\Shore" Name="DownloadDirectory"
                      Type="string" Value="[DOWNLOAD_DIR]" KeyPath="yes" />
     </Component>
 
     <Component Id="BridgeAddressesPolicy" Directory="INSTALLFOLDER" Condition="BRIDGE_ADDRESSES">
       <!-- Several bridges are separated by ";" -->
-      <RegistryValue Root="HKLM" Key="Software\Policies\Shorekeeper" Name="BridgeAddresses"
+      <RegistryValue Root="HKLM" Key="Software\Policies\Shore" Name="BridgeAddresses"
                      Type="string" Value="[BRIDGE_ADDRESSES]" KeyPath="yes" />
     </Component>
 
     <!--
-      The audit log (policy AuditLog, docs/11-windows-deployment.md §9) writes to the Application log as "Shorekeeper".
+      The audit log (policy AuditLog, docs/11-windows-deployment.md §9) writes to the Application log as "Shore".
       Registering a source needs an administrator, so the app cannot do it itself. The message file is the one .NET uses.
     -->
     <Component Id="EventLogSource" Directory="INSTALLFOLDER">
-      <util:EventSource Log="Application" Name="Shorekeeper" KeyPath="yes"
+      <util:EventSource Log="Application" Name="Shore" KeyPath="yes"
                         EventMessageFile="[WindowsFolder]Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll" />
     </Component>
 
     <!--
-      Explorer: right-click a file or folder → "Gửi bằng Shorekeeper…" (Windows 11: under "Show more options";
+      Explorer: right-click a file or folder → "Gửi bằng Shore…" (Windows 11: under "Show more options";
       the new menu needs package identity, see docs/decisions.md ADR-012). Explorer starts the exe once per
       selected item; the running app gathers them in one "Gửi nhanh" window.
     -->
     <Component Id="ExplorerMenu" Directory="INSTALLFOLDER">
-      <RegistryKey Root="HKLM" Key="Software\Classes\*\shell\Shorekeeper.Send">
-        <RegistryValue Name="MUIVerb" Type="string" Value="Gửi bằng Shorekeeper…" KeyPath="yes" />
-        <RegistryValue Name="Icon" Type="string" Value="[INSTALLFOLDER]Shorekeeper.exe" />
+      <RegistryKey Root="HKLM" Key="Software\Classes\*\shell\Shore.Send">
+        <RegistryValue Name="MUIVerb" Type="string" Value="Gửi bằng Shore…" KeyPath="yes" />
+        <RegistryValue Name="Icon" Type="string" Value="[INSTALLFOLDER]Shore.exe" />
         <RegistryValue Name="MultiSelectModel" Type="string" Value="Player" />
-        <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]Shorekeeper.exe&quot; --send &quot;%1&quot;" />
+        <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]Shore.exe&quot; --send &quot;%1&quot;" />
       </RegistryKey>
-      <RegistryKey Root="HKLM" Key="Software\Classes\Directory\shell\Shorekeeper.Send">
-        <RegistryValue Name="MUIVerb" Type="string" Value="Gửi bằng Shorekeeper…" />
-        <RegistryValue Name="Icon" Type="string" Value="[INSTALLFOLDER]Shorekeeper.exe" />
+      <RegistryKey Root="HKLM" Key="Software\Classes\Directory\shell\Shore.Send">
+        <RegistryValue Name="MUIVerb" Type="string" Value="Gửi bằng Shore…" />
+        <RegistryValue Name="Icon" Type="string" Value="[INSTALLFOLDER]Shore.exe" />
         <RegistryValue Name="MultiSelectModel" Type="string" Value="Player" />
-        <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]Shorekeeper.exe&quot; --send &quot;%1&quot;" />
+        <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]Shore.exe&quot; --send &quot;%1&quot;" />
       </RegistryKey>
     </Component>
 
-    <Feature Id="Main" Title="Shorekeeper">
+    <Feature Id="Main" Title="Shore">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="FirewallRule" />
       <ComponentRef Id="AutoStart" />

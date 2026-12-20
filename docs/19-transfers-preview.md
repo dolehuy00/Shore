@@ -22,7 +22,7 @@ Thứ tự: **T1 Đang chuyển** (không đổi giao thức) → **T2 Xem trư�
 
 ## 3. T1 — Khu "Đang chuyển" ✅ (2026-11-01)
 
-**Chung cho hai app** (`TransferActivityViewModel`, `Shorekeeper.UI`)
+**Chung cho hai app** (`TransferActivityViewModel`, `Shore.UI`)
 - Danh sách việc đang chạy, lấy từ dữ liệu đã có, không thêm gì vào Engine hay giao thức:
   - nhận: offer ở `InboxState.Downloading`, tiến độ theo `BytesReceived`;
   - gửi: mỗi người đang tải file mình gửi (`RecipientState.Downloading`), tiến độ theo `BytesServed`, một dòng cho mỗi người.
@@ -35,7 +35,7 @@ Thứ tự: **T1 Đang chuyển** (không đổi giao thức) → **T2 Xem trư�
 - Thanh bên, ngay trên thẻ "Ổ nhận file": thẻ **Đang chuyển**, chỉ hiện khi có việc, với "⬇ 2 · ⬆ 1", thanh tiến độ chung và tốc độ tổng.
 - Bấm thẻ thì mở popup liệt kê từng việc. Việc nhận xong có [Mở] (mở file, hay thư mục khi có nhiều file).
 - Bấm một dòng: popup đóng, mở File đúng tab và cuộn tới mục đó (như kết quả Ctrl+K). Popup đóng **sau** khi lệnh của dòng đã chạy; đóng trước thì dòng mất mục cần mở, như lỗi menu cảm xúc ở C6d.
-- Tooltip của biểu tượng tray: "Shorekeeper · Đang nhận 2 · đang gửi 1".
+- Tooltip của biểu tượng tray: "Shore · Đang nhận 2 · đang gửi 1".
 
 **Điện thoại**
 - Tab File: dải **Đang chuyển** dưới hai nút Nhận / Đã gửi, chạm thì mở ra danh sách như popup của PC. Chạm một dòng thì sang đúng tab Nhận / Đã gửi.
@@ -54,7 +54,7 @@ Thứ tự: **T1 Đang chuyển** (không đổi giao thức) → **T2 Xem trư�
 
 Đợt này chỉ ảnh (§6 Q4); chữ và PDF để sau.
 
-**Giải mã và hướng EXIF** (`PictureLoader`, `Shorekeeper.UI`)
+**Giải mã và hướng EXIF** (`PictureLoader`, `Shore.UI`)
 - Đọc phần đầu file, không thêm thư viện:
   - JPEG: đi qua các marker tới khung ảnh (SOF) để lấy cỡ, lấy tag Orientation (0x0112) trong APP1 "Exif", theo cả hai thứ tự byte;
   - PNG: cỡ trong IHDR.

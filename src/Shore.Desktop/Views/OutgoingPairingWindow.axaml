@@ -1,0 +1,23 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:l="using:Shore.UI.Localization"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Shore.Desktop.ViewModels"
+        x:Class="Shore.Desktop.Views.OutgoingPairingWindow"
+        x:DataType="vm:OutgoingPairingViewModel"
+        Title="{Binding Title}"
+        Icon="/Assets/shore.png"
+        Width="420" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="24" Spacing="14">
+    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+
+    <StackPanel IsVisible="{Binding HasCode}" Spacing="4">
+      <TextBlock Text="{l:T 'Mã xác nhận'}" Opacity="0.65" />
+      <TextBlock Text="{Binding Code}" FontSize="32" FontWeight="SemiBold" FontFamily="Consolas,monospace" />
+      <TextBlock Text="{l:T 'Muốn chắc chắn? Hỏi người kia xem mã trên máy họ có giống không.'}" Opacity="0.65" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsWaiting}" />
+    <Button Content="{Binding CloseText}" Command="{Binding CloseCommand}" HorizontalAlignment="Right" />
+  </StackPanel>
+</Window>

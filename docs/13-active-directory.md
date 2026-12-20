@@ -34,7 +34,7 @@ Interface `IDirectoryInfo` trong Core, hiện thực `ActiveDirectoryInfo` trong
 - Cài MSI hàng loạt bằng GPO Software Installation / Intune.
 - ADMX: giới hạn size, thời hạn offer, thư mục nhận, audit…
 - `EnableBridge` trên vài máy chỉ định + `BridgeAddresses` cho mọi máy, nên **khác subnet tự thấy nhau ngay từ lần đầu**.
-- (Tùy chọn) DNS SRV `_shorekeeper._tcp.<domain>` trỏ tới máy Bridge.
+- (Tùy chọn) DNS SRV `_shore._tcp.<domain>` trỏ tới máy Bridge.
 
 ## 4. Mức 3 — Xác minh danh tính bằng chứng chỉ công ty
 
@@ -80,7 +80,7 @@ UI: thẻ hiện `✔ Đã xác minh · huy.le@corp.local` thay vì "⚠ Chưa k
 ### 4.5 IT cần chuẩn bị
 
 1. Có **AD CS Enterprise CA**. Nếu chưa có thì mức 3 không áp dụng được, nhưng mức 1–2 vẫn dùng bình thường.
-2. Tạo template chứng chỉ người dùng (vd "Shorekeeper User"): EKU Client Authentication, Subject Alternative Name chứa UPN, khóa không export được.
+2. Tạo template chứng chỉ người dùng (vd "Shore User"): EKU Client Authentication, Subject Alternative Name chứa UPN, khóa không export được.
 3. Bật **auto-enrollment** bằng GPO cho nhóm người dùng.
 4. Đảm bảo CRL/OCSP truy cập được trong LAN. Nếu không kiểm tra được thu hồi, app chấp nhận ở chế độ "soft-fail" và ghi log (cấu hình được).
 

@@ -104,14 +104,14 @@ Rớt Wi-Fi vài giây, rút cắm dây, đổi mạng, hay máy bên kia lag…
 - **Snapshot** (bản sao tạm):
   - Tự hỏi khi file đang bị ứng dụng khác mở ghi (không mở được với `FileShare.Read`).
   - Tùy chọn "**Luôn sao chép tạm trước khi gửi**" trong Cài đặt: người gửi sửa tiếp file gốc thoải mái.
-  - Snapshot nằm ở `%LOCALAPPDATA%\Shorekeeper\snapshots\{offerId}\`, bị xóa khi offer đóng.
+  - Snapshot nằm ở `%LOCALAPPDATA%\Shore\snapshots\{offerId}\`, bị xóa khi offer đóng.
 - **Hash:** tính SHA-256 **một lần** cho mỗi file trong nền, ngay khi có người bắt đầu tải (cache theo path + size + mtime), dùng chung cho mọi người nhận.
 - Server phục vụ file với `Range` + `If-Range` (Kestrel: `enableRangeProcessing`; `MiniHttpServer`: một range), đọc với buffer 1 MiB, `FileOptions.SequentialScan`.
 
 ## 7. Người nhận: ghi file
 
 ```text
-Downloads\Shorekeeper\
+Downloads\Shore\
 ├── app-1.4.2.zip.skpart     ← đang nhận
 └── release-notes.pdf        ← đã xong
 ```
@@ -123,7 +123,7 @@ Downloads\Shorekeeper\
 5. Không khớp → Failed, xóa `.skpart`.
 6. Khởi động app → xóa mọi `.skpart` còn sót.
 
-Nơi lưu mặc định: `%USERPROFILE%\Downloads\Shorekeeper\`. Có tùy chọn thư mục con theo người gửi, và nút "Tải vào…" để chọn nơi khác.
+Nơi lưu mặc định: `%USERPROFILE%\Downloads\Shore\`. Có tùy chọn thư mục con theo người gửi, và nút "Tải vào…" để chọn nơi khác.
 
 ## 8. Lỗi
 

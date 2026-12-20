@@ -82,5 +82,5 @@ Tìm trong tin nhắn, trả lời trích dẫn, sửa tin, khu "đang gửi / �
 ## 6. Kiểm tra
 
 - Mỗi giai đoạn: build 0 cảnh báo (Desktop, Android), test Engine + Core, kiểm tra l10n (không thiếu, không thừa khóa).
-- Xem thật bằng app dev: chụp từng trang chỉ trong cửa sổ Shorekeeper, sáng và tối; không mở hội thoại có tin thoại chưa nghe.
+- Xem thật bằng app dev: chụp từng trang chỉ trong cửa sổ Shore, sáng và tối; không mở hội thoại có tin thoại chưa nghe.
 - U5a thêm: gửi văn bản PC → OPPO và ngược lại, xem nó chỉ ở hội thoại.

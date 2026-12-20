@@ -16,10 +16,10 @@ jobs:
           global-json-file: global.json
 
       - name: Restore
-        run: dotnet restore Shorekeeper.sln
+        run: dotnet restore Shore.sln
 
       - name: Build
-        run: dotnet build Shorekeeper.sln -c Release --no-restore
+        run: dotnet build Shore.sln -c Release --no-restore
 
       - name: Test
-        run: dotnet test --solution Shorekeeper.sln -c Release --no-build
+        run: dotnet test --solution Shore.sln -c Release --no-build

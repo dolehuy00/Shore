@@ -1,10 +1,10 @@
 # Third-party notices
 
-Shorekeeper includes material from the projects below. NuGet packages carry their own licenses and are not listed here.
+Shore includes material from the projects below. NuGet packages carry their own licenses and are not listed here.
 
 ## Fluent UI System Icons
 
-Icon path data in `src/Shorekeeper.Desktop/Themes/Icons.axaml`, from https://github.com/microsoft/fluentui-system-icons (version 1.1.344).
+Icon path data in `src/Shore.Desktop/Themes/Icons.axaml`, from https://github.com/microsoft/fluentui-system-icons (version 1.1.344).
 
 ```text
 MIT License

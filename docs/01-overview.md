@@ -4,7 +4,7 @@
 
 Trong công ty, chuyển file giữa các máy (build, backup, log, installer, tài liệu) hiện đi qua USB, Zalo/Teams/email, hoặc SMB share tạo tay. Các cách này chậm, bị giới hạn dung lượng, hoặc phiền phức.
 
-**Shorekeeper** là một app nhỏ cài trên từng máy:
+**Shore** là một app nhỏ cài trên từng máy:
 
 - Mở lên là thấy ai đang online trong LAN, kể cả **khác subnet**.
 - **Kéo thả file vào một hoặc nhiều người** → họ thấy file trong Hộp nhận → ai muốn thì tải → file được copy thẳng sang máy họ với tốc độ LAN.

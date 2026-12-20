@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src/Shorekeeper.Desktop/Assets/shorekeeper.png" alt="Shorekeeper" width="112">
+  <img src="src/Shore.Desktop/Assets/shore.png" alt="Shore" width="112">
 </p>
 
-<h1 align="center">Shorekeeper</h1>
+<h1 align="center">Shore</h1>
 
 <p align="center">
   <b>Peer-to-peer file sharing and messaging for the office LAN.</b><br>
@@ -19,7 +19,7 @@
 
 ---
 
-Every computer and phone running Shorekeeper finds the others on the network by itself. The **sender** picks who gets a file; the **recipient** sees it in their inbox and decides whether to download it. Files travel directly between the two devices at LAN speed, over mutually authenticated TLS. Devices that have not been trusted are **denied by default**.
+Every computer and phone running Shore finds the others on the network by itself. The **sender** picks who gets a file; the **recipient** sees it in their inbox and decides whether to download it. Files travel directly between the two devices at LAN speed, over mutually authenticated TLS. Devices that have not been trusted are **denied by default**.
 
 ## ✨ Features
 
@@ -60,7 +60,7 @@ Every computer and phone running Shorekeeper finds the others on the network by 
 - Each device has its own key pair; its **DeviceId** is the SHA-256 of its public key. All connections are **mutual TLS**, and the peer is identified by its key, not its IP address.
 - **Default deny**: a device you have not connected with may only say hello, ask to connect or ask to join a group. It cannot send you files or see your contacts.
 - The device key is protected by **DPAPI** on Windows and the **Android Keystore** on phones.
-- **No telemetry, no accounts, no cloud.** Shorekeeper only talks to other devices on your network. Usage statistics in Settings are counted and kept on your own device.
+- **No telemetry, no accounts, no cloud.** Shore only talks to other devices on your network. Usage statistics in Settings are counted and kept on your own device.
 
 Ports used: UDP `47470` (discovery, multicast group `239.255.47.47`) and TCP `47471` (HTTPS peer API).
 
@@ -69,7 +69,7 @@ Ports used: UDP `47470` (discovery, multicast group `239.255.47.47`) and TCP `47
 Download the MSI (Windows) or APK (Android) from the [Releases](https://github.com/dolehuy00/Shore/releases) page.
 
 - **Windows 10/11 x64**: the MSI installs for all users and needs administrator rights. Releases are **not code-signed yet**, so SmartScreen may show *Unknown publisher*; choose *More info → Run anyway*.
-- **Android 10+**: allow installing from your browser or file manager, then open the APK. On phones that stop background apps aggressively (OPPO, Xiaomi, Vivo…), allow Shorekeeper to run in the background to keep receiving with the screen off.
+- **Android 10+**: allow installing from your browser or file manager, then open the APK. On phones that stop background apps aggressively (OPPO, Xiaomi, Vivo…), allow Shore to run in the background to keep receiving with the screen off.
 
 For company-wide deployment (silent install, GPO settings), see [docs/11-windows-deployment.md](docs/11-windows-deployment.md).
 
@@ -78,13 +78,13 @@ For company-wide deployment (silent install, GPO settings), see [docs/11-windows
 Requires the **.NET 10 SDK** (see `global.json`).
 
 ```bash
-dotnet build Shorekeeper.sln
-dotnet test --solution Shorekeeper.sln
-dotnet run --project src/Shorekeeper.Desktop
+dotnet build Shore.sln
+dotnet test --solution Shore.sln
+dotnet run --project src/Shore.Desktop
 ```
 
 - `-- --background` starts straight into the system tray; `-- --send <file>…` opens Quick Send with those files (this is what the Explorer menu calls).
-- Engine tests run against `MiniHttpServer` by default; set `SHOREKEEPER_TEST_SERVER=kestrel` to run them against Kestrel.
+- Engine tests run against `MiniHttpServer` by default; set `SHORE_TEST_SERVER=kestrel` to run them against Kestrel.
 
 <details>
 <summary><b>Android, installers and releases</b></summary>
@@ -92,7 +92,7 @@ dotnet run --project src/Shorekeeper.Desktop
 The Android app is not part of the solution and needs the `android` workload:
 
 ```bash
-dotnet build src/Shorekeeper.Android -c Release
+dotnet build src/Shore.Android -c Release
 ```
 
 MSI installer (WiX v5) and signed release APK (the keystore and its password stay outside the repository, see [docs/14-android.md](docs/14-android.md) A6):
@@ -105,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File deploy/build-apk.ps1
 Linux and macOS builds compile but the interface has not been tried on real machines yet ([docs/02-architecture.md](docs/02-architecture.md) §9):
 
 ```bash
-dotnet publish src/Shorekeeper.Desktop -c Release -r linux-x64 --self-contained
+dotnet publish src/Shore.Desktop -c Release -r linux-x64 --self-contained
 ```
 
 **Releasing:** raise `Version` in `Directory.Build.props`, then push a tag `v<Version>`. The `Release` workflow builds the MSI and APK and creates the GitHub Release.
@@ -116,12 +116,12 @@ dotnet publish src/Shorekeeper.Desktop -c Release -r linux-x64 --self-contained
 
 | Project | Role |
 |---|---|
-| `src/Shorekeeper.Core` | Domain types, DeviceId, settings, platform interfaces. No network I/O, no Windows dependency |
-| `src/Shorekeeper.Engine` | Identity, SQLite and migrations, discovery, peer API (`PeerApi` + `MiniHttpServer`), transfers, groups, chat, sound. No ASP.NET Core dependency |
-| `src/Shorekeeper.Engine.Kestrel` | The peer API on Kestrel, for desktops |
-| `src/Shorekeeper.Platform.Windows` | DPAPI, Group Policy, firewall, Mark of the Web, toasts, global hotkey, Active Directory |
-| `src/Shorekeeper.Desktop` | Avalonia desktop app: main window, system tray, single instance |
-| `src/Shorekeeper.Android` | Android app (Avalonia.Android) |
+| `src/Shore.Core` | Domain types, DeviceId, settings, platform interfaces. No network I/O, no Windows dependency |
+| `src/Shore.Engine` | Identity, SQLite and migrations, discovery, peer API (`PeerApi` + `MiniHttpServer`), transfers, groups, chat, sound. No ASP.NET Core dependency |
+| `src/Shore.Engine.Kestrel` | The peer API on Kestrel, for desktops |
+| `src/Shore.Platform.Windows` | DPAPI, Group Policy, firewall, Mark of the Web, toasts, global hotkey, Active Directory |
+| `src/Shore.Desktop` | Avalonia desktop app: main window, system tray, single instance |
+| `src/Shore.Android` | Android app (Avalonia.Android) |
 | `tests/*` | xUnit v3 |
 | `deploy/msi`, `deploy/admx` | WiX installer, Group Policy templates |
 | `deploy/build-apk.ps1`, `deploy/release-notes.md` | Signed APK, GitHub Release notes |
@@ -130,10 +130,10 @@ dotnet publish src/Shorekeeper.Desktop -c Release -r linux-x64 --self-contained
 
 | Path | Contents |
 |---|---|
-| `%LOCALAPPDATA%\Shorekeeper\identity.pfx.dpapi` | Device key (DPAPI-encrypted) |
-| `%LOCALAPPDATA%\Shorekeeper\shorekeeper.db` | Contacts, groups, transfers, messages (SQLite) |
-| `%LOCALAPPDATA%\Shorekeeper\settings.json` | User settings |
-| `%LOCALAPPDATA%\Shorekeeper\logs\` | Logs, kept for 14 days |
+| `%LOCALAPPDATA%\Shore\identity.pfx.dpapi` | Device key (DPAPI-encrypted) |
+| `%LOCALAPPDATA%\Shore\shore.db` | Contacts, groups, transfers, messages (SQLite) |
+| `%LOCALAPPDATA%\Shore\settings.json` | User settings |
+| `%LOCALAPPDATA%\Shore\logs\` | Logs, kept for 14 days |
 
 Deleting `identity.pfx.dpapi` gives the device a new DeviceId, and contacts must connect again. Before reinstalling Windows or changing computers, use **Settings → Back up identity…**, then **Restore…** on the new machine.
 

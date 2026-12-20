@@ -18,7 +18,7 @@ Thứ tự làm: **C6a tìm** (không đổi giao thức) → **C6b trả lời 
 
 - Presence thêm `caps: "chat2"`. Máy không có `chat2` vẫn nhắn được như hiện nay; những gì mới chỉ đi tới máy có `chat2`.
 - **1-1**: máy cũ bỏ qua trường lạ ([15 §4](15-chat.md)), nên tin có `replyTo` vẫn tới, chỉ không hiện phần trích. Lệnh sửa và cảm xúc đi route mới; máy cũ từ chối route lạ nên lệnh bị bỏ, và nó vẫn thấy chữ cũ, không thấy cảm xúc.
-- **Nhóm**: chữ ký là chuỗi byte cố định có tiền tố phiên bản ([16 §3.5](16-group-chat.md)). Tin có trường mới ký bằng `shorekeeper-group-chat/2`, gồm thêm `replyTo` và `mentions`; tin không có trường mới vẫn ký `/1`. Máy cũ không kiểm được `/2` nên sẽ bỏ tin. Vì vậy tin `/2` không gửi cho thành viên chưa có `chat2`, và với người đó tin mang trạng thái `old` ("Máy này chưa cập nhật"), như máy chưa có chat nhóm hiện nay.
+- **Nhóm**: chữ ký là chuỗi byte cố định có tiền tố phiên bản ([16 §3.5](16-group-chat.md)). Tin có trường mới ký bằng `shore-group-chat/2`, gồm thêm `replyTo` và `mentions`; tin không có trường mới vẫn ký `/1`. Máy cũ không kiểm được `/2` nên sẽ bỏ tin. Vì vậy tin `/2` không gửi cho thành viên chưa có `chat2`, và với người đó tin mang trạng thái `old` ("Máy này chưa cập nhật"), như máy chưa có chat nhóm hiện nay.
 
 ## 3. C6a — Tìm theo nội dung tin nhắn ✅ (2026-10-31)
 
@@ -26,7 +26,7 @@ Thứ tự làm: **C6a tìm** (không đổi giao thức) → **C6b trả lời 
 - `ChatService.FindAsync` và `GroupChatService.FindAsync`: đọc tin chữ từ mới tới cũ (`QueryUnbufferedAsync`), giữ tin có **mọi từ** của câu tìm theo đúng quy tắc của Ctrl+K (`TextSearch`: không phân biệt hoa thường, bỏ dấu, `đ` thành `d`), dừng khi đủ 50. Không thêm cột hay migration: lọc trong bộ nhớ, vài nghìn tin chỉ mất vài ms, và sửa tin (C6c) không phải cập nhật gì thêm. Đo lại nếu chậm (FTS5).
 - Bỏ tin thoại, tin đã thu hồi; tin nhóm đã xóa (`Deleted`) cũng bỏ, tin 1-1 đã xóa thì không còn trong bảng.
 
-**Chung cho hai app** (`ChatViewModel.FindAsync`, `Shorekeeper.UI`)
+**Chung cho hai app** (`ChatViewModel.FindAsync`, `Shore.UI`)
 - Gộp tin 1-1, tin nhóm và **thẻ văn bản** (offer chỉ có chữ, gửi hay nhận, chưa thu hồi), mới nhất trước, tối đa 50.
 - Mỗi kết quả (`ChatSearchHit`): tên hội thoại, giờ, và một dòng "Mai: …nộp Báo cáo tháng 9…": người viết, rồi đoạn chữ quanh chỗ khớp (`TransferText.Snippet`, tối đa 80 ký tự, cắt ở ranh giới từ). Phần khớp không tô đậm.
 - `OpenAt`: mở hội thoại, rồi cuộn tới đúng tin (hay thẻ) và viền nó 2 giây (`ChatScroll.Reveal`, kiểu `Border.found`). Hội thoại tải cả lịch sử nên tin cũ cũng tới được.
@@ -100,7 +100,7 @@ Thứ tự làm: **C6a tìm** (không đổi giao thức) → **C6b trả lời 
 - Hàng đợi `ChatEdits` chỉ giữ id; lúc gửi mới đọc chữ mới nhất, nên sửa nhiều lần khi người kia offline chỉ gửi một lần. Bản cũ không có route này thì từ chối, và lệnh sửa bị bỏ.
 
 **Nhóm**
-- Lệnh sửa ký `shorekeeper-group-edit/1`. Phần ký gồm `groupId`, `id`, tác giả, `sentAt`, **chữ mới**, `replyTo`, `mentions` và `editedAt`, tức mọi thứ chữ ký của tin gốc che, chỉ thay chữ.
+- Lệnh sửa ký `shore-group-edit/1`. Phần ký gồm `groupId`, `id`, tác giả, `sentAt`, **chữ mới**, `replyTo`, `mentions` và `editedAt`, tức mọi thứ chữ ký của tin gốc che, chỉ thay chữ.
   - Vì thế khi chuyển hộ, tin đã sửa **tự đứng được bằng chữ ký sửa**. `GroupChatMessageBody` mang thêm `editedAt` và `editSig`; máy nhận kiểm chữ ký sửa thay cho chữ ký gốc (chữ ký gốc ký chữ cũ). Không phải giữ chữ cũ để chuyển hộ.
   - Chỉ tác giả sửa được: lệnh sửa phải ký bằng đúng khóa đi kèm tin.
 - Thành viên đã có tin được báo qua `POST /chat/groups/{id}/edits`, hàng đợi `ChatGroupEdits`. Thành viên chưa nhận tin thì nhận luôn tin đã sửa.
@@ -185,7 +185,7 @@ Thứ tự làm: **C6a tìm** (không đổi giao thức) → **C6b trả lời 
 
 ## 7. Không làm
 
-**Đồng bộ lịch sử giữa các máy của cùng một người.** Mỗi cài đặt Shorekeeper là một **thiết bị** với khóa và DeviceId riêng ([04](04-identity-security.md)). App không có khái niệm "một người có nhiều máy".
+**Đồng bộ lịch sử giữa các máy của cùng một người.** Mỗi cài đặt Shore là một **thiết bị** với khóa và DeviceId riêng ([04](04-identity-security.md)). App không có khái niệm "một người có nhiều máy".
 - Nếu Huy có PC và điện thoại, người khác thấy đó là **hai** máy, phải Kết nối riêng từng máy.
 - Tin Mai gửi cho PC của Huy chỉ nằm trên PC; điện thoại của Huy không thấy, và ngược lại.
 - Sao lưu danh tính ([ADR-013](decisions.md)) chỉ chép **một** danh tính sang máy mới để thay máy cũ, không gộp hai máy.
