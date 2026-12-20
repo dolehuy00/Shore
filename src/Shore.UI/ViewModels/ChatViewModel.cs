@@ -1442,20 +1442,27 @@ public sealed partial class ChatViewModel : ObservableObject
         Dictionary<DeviceId, PeerInfo> live = directory.Snapshot().ToDictionary(p => p.DeviceId);
         IReadOnlyList<GroupMember> others = groupChat.OthersIn(groupId) ?? [];
         Details.Clear();
-        foreach (GroupMember member in group.Members.OrderByDescending(m => !others.Contains(m) || live.GetValueOrDefault(m.DeviceId) is { State: PeerState.Online })
+        foreach (GroupMember member in group.People.OrderByDescending(m => !others.Contains(m) || live.GetValueOrDefault(m.DeviceId) is { State: PeerState.Online })
                      .ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             bool me = !others.Contains(member);
             bool online = me || live.GetValueOrDefault(member.DeviceId) is { State: PeerState.Online };
             string state = online ? "Online" : "Offline";
             Details.Add(new ChatMemberViewModel(
-                me ? L.T("Bạn") : NameOf(groupId, member.DeviceId, member.Name), member.IsHost ? $"{state} · Host" : state, online, null,
+                me ? L.T("Bạn") : NameOf(groupId, member.DeviceId, member.Name), RoleText(group, member) is { } role ? $"{state} · {role}" : state, online, null,
                 me ? null : () => RenameAsync(member.DeviceId, member.Name)));
         }
 
-        DetailsTitle = L.F("{0} thành viên", group.Members.Count);
-        DetailsNote = L.T("Tin tới khi bạn và người gửi cùng online.");
+        DetailsTitle = L.F("{0} thành viên", group.People.Count());
+        DetailsNote = group.IsOnServer ? L.F("Máy chủ nhóm: {0}", NameOf(groupId, group.HostId, ""))
+            : L.T("Tin tới khi bạn và người gửi cùng online.");
     }
+
+    /// <summary>"Host", or in a group on a group server "Chủ nhóm" and "Chủ nhóm phụ"; null for anyone else.</summary>
+    public static string? RoleText(Group group, GroupMember member) =>
+        group.IsOnServer
+            ? group.Owners![0] == member.DeviceId ? L.T("Chủ nhóm") : group.IsOwner(member.DeviceId) ? L.T("Chủ nhóm phụ") : null
+            : member.IsHost ? "Host" : null;
 
     /// <summary>
     /// "Đặt tên gợi nhớ…": our own name for someone, a contact or a member we are not connected with; emptied, they are
@@ -1995,9 +2002,11 @@ public sealed partial class ChatViewModel : ObservableObject
         if (current.GroupId is { } open)
         {
             IReadOnlyList<GroupMember>? others = groupChat.OthersIn(open);
+            bool onServer = groups.Get(open) is { IsOnServer: true };
             bool hostAway = others is { Count: > 0 } && !groups.CanChat(open);
             CanWrite = others is { Count: > 0 } && !hostAway;
             Notice = others is null ? L.T("Bạn không còn trong nhóm này.")
+                : onServer ? L.T("Nhóm trên máy chủ nhóm: nhắn tin qua máy chủ sắp có. Gửi file cho nhóm từ trang Nhóm.")
                 : others.Count == 0 ? L.T("Nhóm chưa có ai khác để nhắn.")
                 : hostAway ? L.T("Host đang offline: nhóm này chỉ nhắn được khi Host online.")
                 : null;

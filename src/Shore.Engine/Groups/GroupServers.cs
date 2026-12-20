@@ -14,11 +14,12 @@ namespace Shore.Engine.Groups;
 /// <summary>A group server as one check found it.</summary>
 /// <param name="Address">As IT set it, or where it announced itself from.</param>
 /// <param name="Error">Why it cannot be used; null when it answered as a group server.</param>
-public sealed record GroupServerStatus(string Address, string? Name, DeviceId? Id, string? Version, string? Error);
+/// <param name="Endpoint">Where it answered, to create groups there.</param>
+public sealed record GroupServerStatus(string Address, string? Name, DeviceId? Id, string? Version, string? Error, IPEndPoint? Endpoint = null);
 
 /// <summary>
 /// The group servers this device knows (docs/23-group-server.md §5.1): those IT set (policy
-/// <c>GroupServerAddresses</c>), then those announcing themselves. Groups on them come later (G3).
+/// <c>GroupServerAddresses</c>), then those announcing themselves. Groups can be created on those that answer (G3).
 /// </summary>
 public sealed class GroupServers(SettingsService settings, PeerDirectory directory, PeerClient client, ILogger<GroupServers> logger)
 {
@@ -35,7 +36,8 @@ public sealed class GroupServers(SettingsService settings, PeerDirectory directo
         {
             if (!found.Exists(f => f.Id == peer.DeviceId))
             {
-                found.Add(new GroupServerStatus($"{peer.Address}:{peer.ApiPort}", peer.DisplayName, peer.DeviceId, peer.AppVersion, null));
+                found.Add(new GroupServerStatus(
+                    $"{peer.Address}:{peer.ApiPort}", peer.DisplayName, peer.DeviceId, peer.AppVersion, null, new IPEndPoint(peer.Address, peer.ApiPort)));
             }
         }
 
@@ -64,9 +66,9 @@ public sealed class GroupServers(SettingsService settings, PeerDirectory directo
         {
             try
             {
-                (HelloResponse hello, DeviceId id) = await client.HelloAsync(
-                    new IPEndPoint(ip, target.Port ?? EffectiveSettings.DefaultGroupServerPort), cancellationToken);
-                var status = new GroupServerStatus(address, hello.Name, id, hello.App, null);
+                var endpoint = new IPEndPoint(ip, target.Port ?? EffectiveSettings.DefaultGroupServerPort);
+                (HelloResponse hello, DeviceId id) = await client.HelloAsync(endpoint, cancellationToken);
+                var status = new GroupServerStatus(address, hello.Name, id, hello.App, null, endpoint);
                 if (hello.Caps?.Contains(PresenceCapabilities.GroupServer) == true)
                 {
                     return status;

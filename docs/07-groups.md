@@ -15,6 +15,7 @@ Gửi file trong nhóm dùng **đúng cơ chế Offer** ở [06](06-file-transfe
 ## 2. Tạo nhóm
 
 - Ai cũng tạo được, chỉ cần đặt tên. Máy người tạo là **Host**.
+- Có máy chủ nhóm (G3, [23 §5.2](23-group-server.md)) thì hộp Tạo nhóm hỏi tạo trên máy chủ hay trên máy này. Nhóm trên máy chủ: máy chủ là Host, người tạo là **chủ nhóm** (thêm được 2 chủ nhóm phụ) và quản trị bằng lệnh ký gửi máy chủ, nên nhóm vẫn nhận người, loại người khi chủ nhóm tắt máy.
 - Nhóm hiện với mọi người trong LAN (qua presence của Host) trong mục **"Nhóm trong mạng"**.
 - Nhóm lưu trên máy Host. Host tắt/mở app thì nhóm vẫn còn.
 

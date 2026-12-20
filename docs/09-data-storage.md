@@ -144,7 +144,15 @@ CREATE TABLE Groups (
   State        TEXT NOT NULL DEFAULT 'member',  -- 0003: member | pending (đã xin, chờ Host duyệt)
   HostOffsetMs INTEGER NOT NULL DEFAULT 0,      -- 0014: đồng hồ Host nhanh hơn máy này bao nhiêu (docs/07-groups.md §4.1)
   HostOnlyChat INTEGER NOT NULL DEFAULT 0,      -- 0015: "Chỉ nhắn khi Host online" (docs/16-group-chat.md §3.7)
-  SyncedAt     INTEGER NOT NULL DEFAULT 0       -- 0015: lần cuối nghe Host (ms, giờ máy này), ghi ~1 phút một lần
+  SyncedAt     INTEGER NOT NULL DEFAULT 0,      -- 0015: lần cuối nghe Host (ms, giờ máy này), ghi ~1 phút một lần
+  Owners       TEXT                             -- 0021: nhóm trên máy chủ nhóm: chủ nhóm rồi chủ nhóm phụ, cách nhau dấu cách; NULL với nhóm P2P
+);
+
+-- 0021: chỉ trên máy chủ nhóm: mọi lệnh chủ nhóm đã ký, giữ cả khi nhóm đóng (docs/23-group-server.md §5.2)
+CREATE TABLE GroupCommands (
+  GroupId TEXT NOT NULL, AuthorId TEXT NOT NULL, Kind TEXT NOT NULL, Target TEXT, Text TEXT,
+  IssuedAt INTEGER NOT NULL,            -- chỉ tăng theo (GroupId, AuthorId): lệnh phát lại bị từ chối
+  AuthorKey BLOB NOT NULL, Sig BLOB NOT NULL, ReceivedAt INTEGER NOT NULL
 );
 
 -- 0015: ai biến khỏi danh sách mà danh sách Host ký không có giờ rời, cùng lần cuối Host xác nhận họ còn trong nhóm

@@ -39,7 +39,7 @@ public enum JoinRequestResult
 /// join, leaving, and one poll loop per group that keeps the cached member list fresh and feeds member addresses
 /// to discovery, so members in other subnets see each other.
 /// </summary>
-public sealed class GroupService(
+public sealed partial class GroupService(
     GroupStore store,
     PeerClient client,
     PeerDirectory directory,
@@ -47,6 +47,7 @@ public sealed class GroupService(
     LocalDevice device,
     ShoreEngine engine,
     SettingsService settings,
+    EngineOptions options,
     TimeProvider timeProvider,
     ILogger<GroupService> logger) : BackgroundService
 {
@@ -135,6 +136,12 @@ public sealed class GroupService(
 
     public async Task RenameAsync(string groupId, string name)
     {
+        if (Owned(groupId) is { } owned)
+        {
+            await CommandAsync(owned, GroupCommandKinds.Rename, text: ValidName(name));
+            return;
+        }
+
         Group group = Hosted(groupId);
         await store.SaveAsync(group with { Name = ValidName(name) });
         await SignRosterAsync(groupId);
@@ -144,6 +151,11 @@ public sealed class GroupService(
     /// <summary>"Chỉ nhắn khi Host online" (docs/16-group-chat.md §3.7): members get it with the signed list.</summary>
     public async Task SetHostOnlyChatAsync(string groupId, bool hostOnly)
     {
+        if (Owned(groupId) is not null)
+        {
+            return; // a group on a group server is read-only while the server is down instead (docs/23-group-server.md §5.5)
+        }
+
         Group group = Hosted(groupId);
         if (group.HostOnlyChat != hostOnly)
         {
@@ -156,6 +168,13 @@ public sealed class GroupService(
     /// <summary>Deletes the group; members learn it on their next poll (404) and forget it too.</summary>
     public async Task CloseAsync(string groupId)
     {
+        if (Owned(groupId) is not null)
+        {
+            await CommandAsync(MainOwned(groupId), GroupCommandKinds.Close);
+            await store.RemoveAsync(groupId);
+            return;
+        }
+
         Hosted(groupId);
         await store.RemoveAsync(groupId);
         Bump(groupId);
@@ -164,6 +183,12 @@ public sealed class GroupService(
 
     public async Task ApproveAsync(string groupId, DeviceId peer)
     {
+        if (Owned(groupId) is { } owned)
+        {
+            await CommandAsync(owned, GroupCommandKinds.Approve, peer);
+            return;
+        }
+
         Group group = Hosted(groupId);
         JoinRequest request = store.GetRequest(groupId, peer) ?? throw new InvalidOperationException(L.T("Yêu cầu này không còn nữa."));
         await AddMemberAsync(group, peer, request.Name);
@@ -171,6 +196,12 @@ public sealed class GroupService(
 
     public async Task DeclineAsync(string groupId, DeviceId peer)
     {
+        if (Owned(groupId) is { } owned)
+        {
+            await CommandAsync(owned, GroupCommandKinds.Decline, peer);
+            return;
+        }
+
         Hosted(groupId);
         if (store.GetRequest(groupId, peer) is { } request)
         {
@@ -187,6 +218,12 @@ public sealed class GroupService(
 
     public async Task RemoveMemberAsync(string groupId, DeviceId peer)
     {
+        if (Owned(groupId) is { } owned)
+        {
+            await CommandAsync(owned, GroupCommandKinds.Remove, peer);
+            return;
+        }
+
         Group group = Hosted(groupId);
         if (peer == device.DeviceId)
         {
@@ -207,6 +244,12 @@ public sealed class GroupService(
     /// <exception cref="PeerApiException">The peer refused (e.g. rate limited, groups disabled there).</exception>
     public async Task InviteAsync(string groupId, DeviceId peer, string name, string host, CancellationToken cancellationToken = default)
     {
+        if (Owned(groupId) is { } owned)
+        {
+            await InviteToServerAsync(owned, peer, name, cancellationToken);
+            return;
+        }
+
         Group group = Hosted(groupId);
         if (group.Contains(peer))
         {
@@ -242,6 +285,25 @@ public sealed class GroupService(
 
             throw;
         }
+    }
+
+    /// <summary>
+    /// On a group server: the server notes the invitation as approved in advance, then the peer hears from us that the
+    /// group is on that server, where its join request goes.
+    /// </summary>
+    private async Task InviteToServerAsync(Group group, DeviceId peer, string name, CancellationToken cancellationToken)
+    {
+        if (group.Contains(peer))
+        {
+            return;
+        }
+
+        await CommandAsync(group, GroupCommandKinds.Invite, peer, name);
+        var body = new GroupInvitationBody(group.Id, group.Name, device.DisplayName, group.HostId.Value);
+        using HttpResponseMessage response = await client.SendAsync(
+            peer, b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, "groups/invitations")) { Content = JsonContent.Create(body) },
+            RequestTimeout, cancellationToken);
+        await PeerClient.EnsureSuccessAsync(response, cancellationToken);
     }
 
     // ───────────── Host: API handlers ─────────────
@@ -289,6 +351,11 @@ public sealed class GroupService(
         await store.SaveRequestAsync(request);
         logger.LogInformation("{Peer} ({Name}) asks to join group {Group}", caller, request.Name, groupId);
         JoinRequested?.Invoke(this, request);
+        if (group.IsOnServer)
+        {
+            // Its owners hear of it with their next answer, which comes now.
+            Bump(groupId);
+        }
         return JoinRequestResult.Pending;
     }
 
@@ -331,9 +398,13 @@ public sealed class GroupService(
             return;
         }
 
-        if (group.Contains(caller) && caller != device.DeviceId)
+        // On a group server, the owner closes the group rather than leave it; a co-owner leaving is no longer one.
+        if (group.Contains(caller) && caller != device.DeviceId && group.Owners?[0] != caller)
         {
-            await store.SaveAsync(group with { Members = [.. group.Members.Where(m => m.DeviceId != caller)] });
+            await store.SaveAsync(group with
+            {
+                Members = [.. group.Members.Where(m => m.DeviceId != caller)], Owners = group.IsOnServer ? [.. group.Owners!.Where(o => o != caller)] : null,
+            });
             await SignRosterAsync(groupId);
         }
 
@@ -378,6 +449,11 @@ public sealed class GroupService(
             return;
         }
 
+        if (group.IsOnServer && group.Owners![0] == device.DeviceId)
+        {
+            throw new InvalidOperationException(L.T("Chủ nhóm không rời nhóm được; hãy đóng nhóm."));
+        }
+
         try
         {
             using HttpResponseMessage response = await client.SendAsync(
@@ -416,9 +492,12 @@ public sealed class GroupService(
             return JoinRequestResult.NotFound;
         }
 
+        // From an owner of a group on a group server, the join request goes to the server it names.
+        DeviceId host = caller;
         if (!PresenceCodec.IsValidGroupId(body.GroupId)
             || body.GroupName is not { Length: > 0 and <= PresenceCodec.MaxGroupNameLength }
-            || body.HostName is not { Length: <= PresenceCodec.MaxNameLength })
+            || body.HostName is not { Length: <= PresenceCodec.MaxNameLength }
+            || (body.HostId is { } named && !DeviceId.TryParse(named, out host)))
         {
             return JoinRequestResult.Invalid;
         }
@@ -433,7 +512,7 @@ public sealed class GroupService(
             return JoinRequestResult.RateLimited;
         }
 
-        var invitation = new GroupInvitation(body.GroupId, body.GroupName.Trim(), caller, body.HostName.Trim());
+        var invitation = new GroupInvitation(body.GroupId, body.GroupName.Trim(), host, body.HostName.Trim());
         lock (gate)
         {
             invitations.RemoveAll(i => i.GroupId == invitation.GroupId);
@@ -516,6 +595,11 @@ public sealed class GroupService(
                         }
 
                         await ApplyAsync(group, state);
+                        if (state.Owners is not null)
+                        {
+                            TakeRequests(groupId, state);
+                        }
+
                         if (state.Roster is { } roster && !await AdoptRosterAsync(groupId, roster))
                         {
                             logger.LogWarning("Member list for group {Group} from its Host is not signed by it", groupId);
@@ -582,10 +666,11 @@ public sealed class GroupService(
         }
 
         string name = ValidName(state.Name, fallback: true);
+        IReadOnlyList<DeviceId>? owners = Owners(state.Owners);
         Group current = store.Get(group.Id) ?? group;
-        if (current.Role != GroupRole.Member || current.Name != name || !current.Members.SequenceEqual(members))
+        if (current.Role != GroupRole.Member || current.Name != name || !current.Members.SequenceEqual(members) || !SameOwners(current.Owners, owners))
         {
-            await store.SaveAsync(current with { Name = name, Role = GroupRole.Member, Members = members });
+            await store.SaveAsync(current with { Name = name, Role = GroupRole.Member, Members = members, Owners = owners });
             if (current.Role == GroupRole.Pending)
             {
                 Notice?.Invoke(this, new GroupNotice(name, L.F("Bạn đã vào nhóm \"{0}\".", name)));
@@ -614,6 +699,7 @@ public sealed class GroupService(
         lock (gate)
         {
             hostReachable.Remove(group.Id);
+            ownerRequests.Remove(group.Id);
         }
 
         logger.LogInformation("Group {Group}: {Message}", group.Id, message);
@@ -636,7 +722,9 @@ public sealed class GroupService(
 
         GroupRoster? before = store.GetRoster(groupId);
         GroupRosterMember[] members = [.. group.Members.Select(m => new GroupRosterMember(m.DeviceId.Value, m.Name, m.IsHost))];
-        if (before is not null && before.Name == group.Name && before.HostOnly == group.HostOnlyChat && before.Members.SequenceEqual(members))
+        string[]? owners = group.IsOnServer ? [.. group.Owners!.Select(o => o.Value)] : null;
+        if (before is not null && before.Name == group.Name && before.HostOnly == group.HostOnlyChat && before.Members.SequenceEqual(members)
+            && (before.Owners ?? []).SequenceEqual(owners ?? []))
         {
             return;
         }
@@ -657,7 +745,8 @@ public sealed class GroupService(
                 .. (before?.Members ?? []).Where(m => !group.Contains(DeviceId.Parse(m.DeviceId))).Select(m => new GroupRosterRemoved(m.DeviceId, at)),
             ],
             [],
-            group.HostOnlyChat);
+            group.HostOnlyChat,
+            owners);
         using (ECDsa key = certificate.GetECDsaPrivateKey()!)
         {
             roster = roster with { Sig = GroupChatSignature.SignRoster(key, roster) };
@@ -838,10 +927,11 @@ public sealed class GroupService(
         }
 
         string name = ValidName(roster.Name, fallback: true);
+        IReadOnlyList<DeviceId>? owners = Owners(roster.Owners);
         if (store.Get(groupId) is { } current
-            && (current.Name != name || current.HostOnlyChat != roster.HostOnly || !current.Members.SequenceEqual(members)))
+            && (current.Name != name || current.HostOnlyChat != roster.HostOnly || !current.Members.SequenceEqual(members) || !SameOwners(current.Owners, owners)))
         {
-            await store.SaveAsync(current with { Name = name, Members = members, HostOnlyChat = roster.HostOnly });
+            await store.SaveAsync(current with { Name = name, Members = members, HostOnlyChat = roster.HostOnly, Owners = owners });
         }
 
         return true;
@@ -911,7 +1001,13 @@ public sealed class GroupService(
                     : new GroupMemberEntry(m.DeviceId.Value, m.Name, m.IsHost, null, 0)),
             ],
             roster,
-            timeProvider.GetUtcNow());
+            timeProvider.GetUtcNow(),
+            group.IsOnServer ? [.. group.Owners!.Select(o => o.Value)] : null,
+            // On a group server, its owners decide on join requests, so they get them with the list.
+            group.IsOwner(caller)
+                ? [.. store.GetRequests(groupId).Where(r => r.State == JoinRequestState.Pending)
+                    .Select(r => new GroupRequestEntry(r.PeerId.Value, r.Name, r.Host, r.Note, r.RequestedAt))]
+                : null);
         }
 
         return store.GetRequest(groupId, caller)?.State switch
@@ -939,6 +1035,23 @@ public sealed class GroupService(
         Bump(group.Id);
         logger.LogInformation("{Peer} ({Name}) joined group {Group}", peer, name, group.Id);
     }
+
+    /// <summary>Owners named by a Host (a group server), or null when none or not readable.</summary>
+    private static List<DeviceId>? Owners(IReadOnlyList<string>? given)
+    {
+        List<DeviceId> owners = [];
+        foreach (string owner in (given ?? []).Take(1 + MaxCoOwners))
+        {
+            if (DeviceId.TryParse(owner, out DeviceId id))
+            {
+                owners.Add(id);
+            }
+        }
+
+        return owners.Count > 0 ? owners : null;
+    }
+
+    private static bool SameOwners(IReadOnlyList<DeviceId>? a, IReadOnlyList<DeviceId>? b) => (a ?? []).SequenceEqual(b ?? []);
 
     private Group Hosted(string groupId) =>
         store.Get(groupId) is { Role: GroupRole.Host } group ? group : throw new InvalidOperationException(L.T("Nhóm này không còn."));

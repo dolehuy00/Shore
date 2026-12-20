@@ -447,7 +447,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             foreach (Group group in groups.GetAll().Where(g => g.Role != GroupRole.Pending))
             {
-                foreach (GroupMember member in group.Members.Where(m => m.DeviceId != device.DeviceId
+                foreach (GroupMember member in group.People.Where(m => m.DeviceId != device.DeviceId
                     && trust.GetLevel(m.DeviceId) == TrustLevel.Unknown && people.TrueForAll(p => p.DeviceId != m.DeviceId)))
                 {
                     PeerInfo? peer = live.FirstOrDefault(p => p.DeviceId == member.DeviceId);

@@ -61,8 +61,8 @@
                     <Button.Flyout>
                       <MenuFlyout>
                         <MenuItem Header="{l:T 'Gửi văn bản cho nhóm…'}" Command="{Binding SendTextCommand}" IsVisible="{Binding CanSend}" />
-                        <MenuItem Header="{l:T 'Sửa nhóm…'}" Command="{Binding EditCommand}" IsVisible="{Binding IsHost}" />
-                        <MenuItem Header="{l:T 'Đóng nhóm'}" Command="{Binding CloseCommand}" IsVisible="{Binding IsHost}" />
+                        <MenuItem Header="{l:T 'Sửa nhóm…'}" Command="{Binding EditCommand}" IsVisible="{Binding CanManage}" />
+                        <MenuItem Header="{l:T 'Đóng nhóm'}" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}" />
                         <MenuItem Header="{Binding LeaveText}" Command="{Binding LeaveCommand}" IsVisible="{Binding CanLeave}" />
                       </MenuFlyout>
                     </Button.Flyout>
@@ -82,8 +82,8 @@
                     <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                        <Border Background="#33F59E0B" CornerRadius="4" Padding="6,1" IsVisible="{Binding IsHost}" VerticalAlignment="Center">
-                          <TextBlock Text="Host" FontSize="11" />
+                        <Border Background="#33F59E0B" CornerRadius="4" Padding="6,1" IsVisible="{Binding HasRole}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Role}" FontSize="11" />
                         </Border>
                       </StackPanel>
                       <Grid ColumnDefinitions="Auto,Auto,*">
@@ -103,6 +103,7 @@
                       <Button.Flyout>
                         <MenuFlyout>
                           <MenuItem Header="{l:T 'Đặt tên gợi nhớ…'}" Command="{Binding RenameCommand}" />
+                          <MenuItem Header="{Binding CoOwnerText}" Command="{Binding CoOwnerCommand}" IsVisible="{Binding CanSetCoOwner}" />
                           <MenuItem Header="{l:T 'Loại khỏi nhóm'}" Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}" />
                         </MenuFlyout>
                       </Button.Flyout>
@@ -128,7 +129,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" IsVisible="{Binding CanSend}">
-                  <Button Content="{l:T 'Mời…'}" Command="{Binding InviteCommand}" IsVisible="{Binding IsHost}" Padding="12,6" FontSize="13" />
+                  <Button Content="{l:T 'Mời…'}" Command="{Binding InviteCommand}" IsVisible="{Binding CanManage}" Padding="12,6" FontSize="13" />
                   <Button Command="{Binding ChatCommand}" Padding="10,6" AutomationProperties.Name="{l:T 'Nhắn tin'}">
                     <PathIcon Data="{StaticResource Icon.Chat}" Width="16" Height="16" />
                   </Button>

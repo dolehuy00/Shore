@@ -8,6 +8,7 @@ using Shore.Core.Identity;
 using Shore.Core.Localization;
 using Shore.Core.Trust;
 using Shore.Desktop.Views;
+using Shore.Engine;
 using Shore.Engine.Audio;
 using Shore.Engine.Discovery;
 using Shore.Engine.Groups;
@@ -30,11 +31,12 @@ public sealed partial class NeighborhoodViewModel : ObservableObject
     private readonly PeerAvatars avatars;
     private readonly SettingsService settings;
     private readonly AudioService audio;
+    private readonly LocalDevice device;
     private readonly Dictionary<DeviceId, PeerCardViewModel> cards = [];
 
     public NeighborhoodViewModel(
         PeerDirectory directory, TrustStore trust, GroupStore groups, PairingService pairing, IDialogs dialogs, PeerAvatars avatars,
-        SettingsService settings, AudioService audio)
+        SettingsService settings, AudioService audio, LocalDevice device)
     {
         this.directory = directory;
         this.trust = trust;
@@ -44,6 +46,7 @@ public sealed partial class NeighborhoodViewModel : ObservableObject
         this.avatars = avatars;
         this.settings = settings;
         this.audio = audio;
+        this.device = device;
 
         directory.Changed += (_, _) => Dispatcher.UIThread.Post(Refresh);
         audio.Changed += (_, _) => Dispatcher.UIThread.Post(Refresh);
@@ -85,7 +88,8 @@ public sealed partial class NeighborhoodViewModel : ObservableObject
     {
         Dictionary<DeviceId, PeerInfo> live = directory.Snapshot().ToDictionary(p => p.DeviceId);
         Group[] joined = [.. groups.GetAll().Where(g => g.Role != GroupRole.Pending)];
-        Group[] hosted = settings.Current.GroupsEnabled ? [.. joined.Where(g => g.Role == GroupRole.Host)] : [];
+        // Groups we may invite into: ours, and those we own on a group server.
+        Group[] hosted = settings.Current.GroupsEnabled ? [.. joined.Where(g => g.Role == GroupRole.Host || g.IsOwner(device.DeviceId))] : [];
 
         var contacts = trust.GetAll(TrustLevel.Trusted)
             .Select(record => Show(Card(record.DeviceId).Update(record, live.GetValueOrDefault(record.DeviceId), null), live.GetValueOrDefault(record.DeviceId)))

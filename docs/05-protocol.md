@@ -142,12 +142,15 @@ Quyền `Any` ở middleware; handler tự quyết theo DeviceId người gọi.
 | POST | `/groups/{groupId}/roster` | Host của nhóm (máy nhận kiểm) | Host báo bản danh sách mới vừa ký → `204` (nhận, hay không mới hơn); chữ ký sai `400`; không phải Host của nhóm mình đang ở: `404` |
 | GET | `/groups/{groupId}/roster?since=` | Thành viên (theo danh sách máy được gọi) | Danh sách Host đã ký mà máy này đang giữ, nếu `version` lớn hơn `since` → `{ groupId, version, name, hostId, hostKey, members: [{ deviceId, name, isHost }], removed: [{ deviceId, at, backAt? }], sig, hostOnly }`; không thì `204`. Cho thành viên không gọi được Host ([07 §4.1](07-groups.md)) |
 | POST | `/groups/{groupId}/leave` | Any | Rời nhóm, hoặc rút yêu cầu đang chờ |
+| POST | `/groups/{groupId}/commands` | Any; chỉ trên máy chủ nhóm | Lệnh của chủ nhóm, ký bằng khóa thiết bị: `{ kind, target, text, issuedAt, key, sig, authorName }` → `204`. `kind`: `create` (ai cũng được), `approve`, `decline`, `invite`, `remove`, `rename`, `close`, `add-owner`, `remove-owner`. `400` sai chữ ký hay lệnh phát lại, `403 not_owner`, `404` không có nhóm hay máy không phải máy chủ, `409` id đã dùng, `503` hết giới hạn ([23 §5.2](23-group-server.md)) |
+
+Nhóm trên máy chủ nhóm (G3): `state` thêm `owners` (chủ nhóm trước), và với chủ nhóm thêm `requests: [{ deviceId, name, host, note, requestedAt }]`; `roster` thêm `owners`, ký với mục đích `shore-group-roster/2`.
 
 ### 4.5 Nhóm — endpoint trên **người được mời**
 
 | Method | Path | Quyền | Mô tả |
 |---|---|---|---|
-| POST | `/groups/invitations` | Any (rate limit) | `{ groupId, groupName, hostName }` → `202`. Người gọi là Host. Đồng ý = gửi `join-requests`, Host cho vào ngay |
+| POST | `/groups/invitations` | Any (rate limit) | `{ groupId, groupName, hostName, hostId? }` → `202`. Người gọi là Host, hoặc chủ nhóm của nhóm trên máy chủ: khi đó `hostId` là máy chủ và `hostName` là tên chủ nhóm. Đồng ý = gửi `join-requests` tới Host (máy chủ), được vào ngay |
 
 Endpoint gửi file (§4.2, §4.3) dùng quyền **Trusted hoặc cùng nhóm**: middleware cho qua khi người gọi là Trusted hoặc có chung ít nhất một nhóm, handler kiểm tra đúng nhóm của offer (`groupId`).
 

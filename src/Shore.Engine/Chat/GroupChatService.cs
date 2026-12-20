@@ -197,7 +197,7 @@ public sealed partial class GroupChatService : BackgroundService
             throw new InvalidOperationException(L.T("Nhóm này chỉ nhắn được khi Host online."));
         }
 
-        DeviceId[] recipients = [.. group.Members.Select(m => m.DeviceId).Where(id => id != me)];
+        DeviceId[] recipients = [.. group.People.Select(m => m.DeviceId).Where(id => id != me)];
         if (recipients.Length == 0)
         {
             throw new InvalidOperationException("Nobody else is in this group.");
@@ -277,10 +277,13 @@ public sealed partial class GroupChatService : BackgroundService
         return DateTimeOffset.FromUnixTimeMilliseconds(next);
     }
 
-    /// <summary>The members of the group besides us; null when we are not in it (left, removed, closed, or groups are off).</summary>
+    /// <summary>
+    /// The members of the group besides us, never a group server; null when we are not in it (left, removed, closed,
+    /// or groups are off).
+    /// </summary>
     public IReadOnlyList<GroupMember>? OthersIn(string groupId) =>
         settings.Current.GroupsEnabled && groups.Get(groupId) is { Role: not GroupRole.Pending } group
-            ? [.. group.Members.Where(m => m.DeviceId != engine.Identity.DeviceId)]
+            ? [.. group.People.Where(m => m.DeviceId != engine.Identity.DeviceId)]
             : null;
 
     /// <summary>"Tắt thông báo" (docs/16-group-chat.md §6): no toast or notification for the group, only its unread count.</summary>

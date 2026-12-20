@@ -85,9 +85,14 @@ public sealed record GroupJoinResponse(string Status);
 /// Members get the member list; addresses are where the Host sees each member right now (empty when offline).
 /// <see cref="Roster"/>: the same list as the Host signed it, for members to pass on; <see cref="Now"/>: the Host's clock
 /// when answering, against which members read the times in it (neither from a Host before them).
+/// On a group server (docs/23-group-server.md §5.2): <see cref="Owners"/>, and for them the join requests waiting.
 /// </summary>
 public sealed record GroupStateResponse(
-    string Status, long Version, string Name, IReadOnlyList<GroupMemberEntry> Members, GroupRoster? Roster = null, DateTimeOffset? Now = null);
+    string Status, long Version, string Name, IReadOnlyList<GroupMemberEntry> Members, GroupRoster? Roster = null, DateTimeOffset? Now = null,
+    IReadOnlyList<string>? Owners = null, IReadOnlyList<GroupRequestEntry>? Requests = null);
+
+/// <summary>Someone asking to join a group on a group server, for its owners to decide.</summary>
+public sealed record GroupRequestEntry(string DeviceId, string Name, string Host, string? Note, DateTimeOffset RequestedAt);
 
 public sealed record GroupMemberEntry(string DeviceId, string Name, bool IsHost, string? Address, int DiscoveryPort);
 
@@ -96,6 +101,7 @@ public sealed record GroupMemberEntry(string DeviceId, string Name, bool IsHost,
 /// members pass it on, so a removal reaches those who cannot reach the Host. The higher <see cref="Version"/> wins.
 /// <see cref="Removed"/>: who left or was removed in the last 31 days, and when, by the Host's clock.
 /// <see cref="HostOnly"/>: group messages only while members hear from the Host ("Chỉ nhắn khi Host online").
+/// <see cref="Owners"/>: on a group server, who manages the group, its owner first (docs/23-group-server.md §5.2).
 /// </summary>
 public sealed record GroupRoster(
     string GroupId,
@@ -106,7 +112,8 @@ public sealed record GroupRoster(
     IReadOnlyList<GroupRosterMember> Members,
     IReadOnlyList<GroupRosterRemoved> Removed,
     byte[] Sig,
-    bool HostOnly = false);
+    bool HostOnly = false,
+    IReadOnlyList<string>? Owners = null);
 
 public sealed record GroupRosterMember(string DeviceId, string Name, bool IsHost);
 
@@ -120,8 +127,36 @@ public static class GroupStatus
     public const string Declined = "declined";
 }
 
-/// <summary>Body of <c>POST /api/v1/groups/invitations</c>: a Host invites the callee into one of its groups.</summary>
-public sealed record GroupInvitationBody(string GroupId, string GroupName, string HostName);
+/// <summary>
+/// Body of <c>POST /api/v1/groups/invitations</c>: a Host invites the callee into one of its groups. From an owner of a
+/// group on a group server, <see cref="HostId"/> is the server, where the join request goes; <see cref="HostName"/> is
+/// then the owner's name.
+/// </summary>
+public sealed record GroupInvitationBody(string GroupId, string GroupName, string HostName, string? HostId = null);
+
+/// <summary>
+/// Body of <c>POST /api/v1/groups/{groupId}/commands</c>, sent by an owner to the group server (docs/23-group-server.md §5.2),
+/// signed with the owner's device key (<see cref="Key"/>, SubjectPublicKeyInfo). <see cref="IssuedAt"/> (ms) only goes up,
+/// so the same command cannot be played again.
+/// </summary>
+/// <param name="Kind">One of <see cref="GroupCommandKinds"/>.</param>
+/// <param name="Target">The device it is about: who is approved, declined, invited, removed, made or no longer co-owner.</param>
+/// <param name="Text">The name of a new or renamed group, or of the person invited.</param>
+/// <param name="AuthorName">The owner's own name, as in a join request: not signed, only shown (on creating the group).</param>
+public sealed record GroupCommandBody(string Kind, string? Target, string? Text, long IssuedAt, byte[] Key, byte[] Sig, string? AuthorName = null);
+
+public static class GroupCommandKinds
+{
+    public const string Create = "create";
+    public const string Approve = "approve";
+    public const string Decline = "decline";
+    public const string Invite = "invite";
+    public const string Remove = "remove";
+    public const string Rename = "rename";
+    public const string Close = "close";
+    public const string AddOwner = "add-owner";
+    public const string RemoveOwner = "remove-owner";
+}
 
 /// <summary>
 /// Body of <c>POST /api/v1/audio/listeners</c>: the caller wants to hear the callee's sound, sealed with
@@ -231,6 +266,9 @@ public static class ApiErrorCodes
     /// is also what a version without the route answers, it may be a list a few seconds behind: worth trying again.
     /// </summary>
     public const string NotMember = "not_member";
+
+    /// <summary>A command to a group server from someone who is not (or no longer) an owner allowed to give it.</summary>
+    public const string NotOwner = "not_owner";
 
     /// <summary>A group with "Chỉ nhắn khi Host online" while this device has not heard from its Host lately: later.</summary>
     public const string HostOffline = "host_offline";

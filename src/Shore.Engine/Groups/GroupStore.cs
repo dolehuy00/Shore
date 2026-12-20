@@ -28,9 +28,24 @@ public sealed record GroupMember(DeviceId DeviceId, string Name, bool IsHost);
 public sealed record GroupChange(Group? Before, Group? After);
 
 /// <param name="HostOnlyChat">"Chỉ nhắn khi Host online": set by the Host, carried in its signed list (docs/16-group-chat.md §3.7).</param>
-public sealed record Group(string Id, string Name, DeviceId HostId, GroupRole Role, IReadOnlyList<GroupMember> Members, bool HostOnlyChat = false)
+/// <param name="Owners">
+/// On a group server (docs/23-group-server.md §5.2): who manages the group, its owner first, then up to two co-owners.
+/// Null for a group its Host manages.
+/// </param>
+public sealed record Group(
+    string Id, string Name, DeviceId HostId, GroupRole Role, IReadOnlyList<GroupMember> Members, bool HostOnlyChat = false,
+    IReadOnlyList<DeviceId>? Owners = null)
 {
     public bool Contains(DeviceId id) => Members.Any(m => m.DeviceId == id);
+
+    /// <summary>On a group server: the server is its Host, and <see cref="Owners"/> manage it.</summary>
+    public bool IsOnServer => Owners is { Count: > 0 };
+
+    /// <summary>The members people see: on a group server, everyone but the server.</summary>
+    public IEnumerable<GroupMember> People => IsOnServer ? Members.Where(m => m.DeviceId != HostId) : Members;
+
+    /// <summary>The owner or a co-owner of a group on a group server.</summary>
+    public bool IsOwner(DeviceId id) => Owners?.Contains(id) == true;
 }
 
 public enum JoinRequestState
@@ -84,7 +99,7 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         await using SqliteConnection connection = await database.OpenAsync(cancellationToken);
-        var groupRows = await connection.QueryAsync<GroupRow>("SELECT GroupId, Name, HostDeviceId, IsHostedByMe, State, HostOnlyChat FROM Groups;");
+        var groupRows = await connection.QueryAsync<GroupRow>("SELECT GroupId, Name, HostDeviceId, IsHostedByMe, State, HostOnlyChat, Owners FROM Groups;");
         var memberRows = (await connection.QueryAsync<MemberRow>(
             "SELECT GroupId, DeviceId, DisplayName, IsHost FROM GroupMembers ORDER BY JoinedAt;")).ToLookup(m => m.GroupId);
         var requestRows = await connection.QueryAsync<RequestRow>(
@@ -164,12 +179,13 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
     /// <summary>
     /// Whether group messages may come and go now: always, unless the group is "Chỉ nhắn khi Host online" and we have
     /// not heard from its Host within <see cref="HostFresh"/>, or the last try failed. The Host itself always may.
+    /// Never in a group on a group server until messages go through it (docs/23-group-server.md, G4).
     /// </summary>
     public bool CanChat(string groupId)
     {
         lock (gate)
         {
-            return settings.Current.GroupsEnabled && groups.TryGetValue(groupId, out Group? group) && group.Role != GroupRole.Pending
+            return settings.Current.GroupsEnabled && groups.TryGetValue(groupId, out Group? group) && group.Role != GroupRole.Pending && !group.IsOnServer
                 && (group.Role == GroupRole.Host || !group.HostOnlyChat
                     || (!hostLost.Contains(groupId) && timeProvider.GetUtcNow().ToUnixTimeMilliseconds() - synced.GetValueOrDefault(groupId) <= (long)HostFresh.TotalMilliseconds));
         }
@@ -316,11 +332,15 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
         await using SqliteTransaction transaction = connection.BeginTransaction();
         await connection.ExecuteAsync(
             """
-            INSERT INTO Groups (GroupId, Name, HostDeviceId, IsHostedByMe, CreatedAt, JoinedAt, State, HostOnlyChat)
-            VALUES (@Id, @Name, @HostId, @IsHost, @now, @now, @State, @HostOnlyChat)
-            ON CONFLICT (GroupId) DO UPDATE SET Name = excluded.Name, State = excluded.State, HostOnlyChat = excluded.HostOnlyChat;
+            INSERT INTO Groups (GroupId, Name, HostDeviceId, IsHostedByMe, CreatedAt, JoinedAt, State, HostOnlyChat, Owners)
+            VALUES (@Id, @Name, @HostId, @IsHost, @now, @now, @State, @HostOnlyChat, @owners)
+            ON CONFLICT (GroupId) DO UPDATE SET Name = excluded.Name, State = excluded.State, HostOnlyChat = excluded.HostOnlyChat, Owners = excluded.Owners;
             """,
-            new { group.Id, group.Name, HostId = group.HostId.Value, IsHost = group.Role == GroupRole.Host, now, State = StateName(group.Role), group.HostOnlyChat },
+            new
+            {
+                group.Id, group.Name, HostId = group.HostId.Value, IsHost = group.Role == GroupRole.Host, now, State = StateName(group.Role), group.HostOnlyChat,
+                owners = group.IsOnServer ? string.Join(' ', group.Owners!.Select(o => o.Value)) : null,
+            },
             transaction);
         await connection.ExecuteAsync("DELETE FROM GroupDepartures WHERE GroupId = @Id;", new { group.Id }, transaction);
         foreach ((DeviceId peer, long confirmedAt) in gone)
@@ -415,6 +435,34 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// On a group server: keeps an owner's checked command in the record of who did what (docs/23-group-server.md §5.2).
+    /// False when this owner already sent one for this group at or after its time: the same command played again.
+    /// A group's record stays after it is closed, so its id is never taken again.
+    /// </summary>
+    public async Task<bool> TryLogCommandAsync(string groupId, DeviceId author, GroupCommandBody command)
+    {
+        await using SqliteConnection connection = await database.OpenAsync();
+        return await connection.ExecuteAsync(
+            """
+            INSERT INTO GroupCommands (GroupId, AuthorId, Kind, Target, Text, IssuedAt, AuthorKey, Sig, ReceivedAt)
+            SELECT @groupId, @author, @Kind, @Target, @Text, @IssuedAt, @Key, @Sig, @now
+            WHERE NOT EXISTS (SELECT 1 FROM GroupCommands WHERE GroupId = @groupId AND AuthorId = @author AND IssuedAt >= @IssuedAt);
+            """,
+            new
+            {
+                groupId, author = author.Value, command.Kind, command.Target, command.Text, command.IssuedAt, command.Key, command.Sig,
+                now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+            }) > 0;
+    }
+
+    /// <summary>Whether any command was ever kept for <paramref name="groupId"/>, even of a group since closed.</summary>
+    public async Task<bool> HasCommandsAsync(string groupId)
+    {
+        await using SqliteConnection connection = await database.OpenAsync();
+        return await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM GroupCommands WHERE GroupId = @groupId;", new { groupId }) > 0;
+    }
+
     public async Task SaveRequestAsync(JoinRequest request, CancellationToken cancellationToken = default)
     {
         await using SqliteConnection connection = await database.OpenAsync(cancellationToken);
@@ -482,13 +530,16 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
 
         public long HostOnlyChat { get; init; }
 
+        public string? Owners { get; init; }
+
         public Group ToGroup(IEnumerable<MemberRow> members) => new(
             GroupId,
             Name,
             DeviceId.Parse(HostDeviceId),
             IsHostedByMe != 0 ? GroupRole.Host : State == "pending" ? GroupRole.Pending : GroupRole.Member,
             [.. members.Select(m => new GroupMember(DeviceId.Parse(m.DeviceId), m.DisplayName ?? "", m.IsHost != 0))],
-            HostOnlyChat != 0);
+            HostOnlyChat != 0,
+            Owners is { Length: > 0 } owners ? [.. owners.Split(' ').Select(DeviceId.Parse)] : null);
     }
 
     private sealed class MemberRow

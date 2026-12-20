@@ -74,7 +74,8 @@ internal static class BackgroundTransfers
             Recheck();
         };
         offers.Changed += (_, _) => Recheck();
-        services.GetRequiredService<GroupService>().JoinRequested += (_, request) =>
+        GroupService groupService = services.GetRequiredService<GroupService>();
+        groupService.JoinRequested += (_, request) =>
         {
             lock (Gate)
             {
@@ -85,19 +86,21 @@ internal static class BackgroundTransfers
         };
         store.Changed += (_, _) =>
         {
-            CancelAnswered(appContext, store);
+            CancelAnswered(appContext, groupService);
             Recheck();
         };
+        // Join requests in a group we own on a group server come and go with the server's answers.
+        groupService.Changed += (_, _) => CancelAnswered(appContext, groupService);
         Recheck();
     }
 
     /// <summary>Approved or declined here, in the app or by the notification: its notification goes.</summary>
-    private static void CancelAnswered(Context appContext, GroupStore store)
+    private static void CancelAnswered(Context appContext, GroupService groups)
     {
         List<(string GroupId, DeviceId Peer)> answered;
         lock (Gate)
         {
-            answered = [.. AskedToJoin.Where(r => !store.GetRequests(r.GroupId).Any(x => x.PeerId == r.Peer && x.State == JoinRequestState.Pending))];
+            answered = [.. AskedToJoin.Where(r => !groups.GetRequests(r.GroupId).Any(x => x.PeerId == r.Peer && x.State == JoinRequestState.Pending))];
             AskedToJoin.ExceptWith(answered);
         }
 

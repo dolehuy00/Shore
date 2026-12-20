@@ -32,6 +32,10 @@ internal static class GroupChatSignature
     private const string EditPurpose = "shore-group-edit/1";
     private const string RosterPurpose = "shore-group-roster/1";
 
+    /// <summary>A member list with owners (a group on a group server): a different purpose, so neither passes for the other.</summary>
+    private const string RosterPurpose2 = "shore-group-roster/2";
+    private const string CommandPurpose = "shore-group-command/1";
+
     public static byte[] SignMessage(ECDsa key, GroupChatContent content) =>
         key.SignData(MessageBytes(content), HashAlgorithmName.SHA256);
 
@@ -143,10 +147,32 @@ internal static class GroupChatSignature
         return stream.ToArray();
     }
 
+    /// <summary>Signs an owner's command to a group server (docs/23-group-server.md §5.2).</summary>
+    public static byte[] SignCommand(ECDsa key, string groupId, DeviceId author, GroupCommandBody command) =>
+        key.SignData(CommandBytes(groupId, author, command), HashAlgorithmName.SHA256);
+
+    /// <summary>Signed by <paramref name="author"/>'s key, which is <see cref="GroupCommandBody.Key"/>.</summary>
+    public static bool VerifyCommand(string groupId, DeviceId author, GroupCommandBody command) =>
+        command.Key is { Length: > 0 } && command.Sig is { Length: > 0 } && Verify(command.Key, command.Sig, author, CommandBytes(groupId, author, command));
+
+    private static byte[] CommandBytes(string groupId, DeviceId author, GroupCommandBody command)
+    {
+        using var stream = new MemoryStream();
+        Write(stream, CommandPurpose);
+        Write(stream, groupId);
+        Write(stream, author.Value);
+        Write(stream, command.Kind);
+        Write(stream, command.Target ?? "");
+        Write(stream, command.Text ?? "");
+        Write(stream, command.IssuedAt);
+        return stream.ToArray();
+    }
+
     private static byte[] RosterBytes(GroupRoster roster)
     {
         using var stream = new MemoryStream();
-        Write(stream, RosterPurpose);
+        bool owned = roster.Owners is { Count: > 0 };
+        Write(stream, owned ? RosterPurpose2 : RosterPurpose);
         Write(stream, roster.GroupId);
         Write(stream, roster.Version);
         Write(stream, roster.Name);
@@ -168,6 +194,15 @@ internal static class GroupChatSignature
         }
 
         Write(stream, roster.HostOnly ? 1L : 0L);
+        if (owned)
+        {
+            Write(stream, (long)roster.Owners!.Count);
+            foreach (string owner in roster.Owners)
+            {
+                Write(stream, owner);
+            }
+        }
+
         return stream.ToArray();
     }
 

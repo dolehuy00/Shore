@@ -154,7 +154,7 @@ public sealed class QuickSendService(
         {
             foreach (Group group in groups.GetAll().Where(g => g.Role != GroupRole.Pending))
             {
-                foreach (GroupMember member in group.Members)
+                foreach (GroupMember member in group.People)
                 {
                     if (member.DeviceId != device.DeviceId
                         && trust.GetLevel(member.DeviceId) == TrustLevel.Unknown

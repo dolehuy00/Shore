@@ -87,7 +87,7 @@ public sealed class LocalPresence : ILocalPresence
         Status = status == MyStatus.Busy ? PresenceStatus.Busy : PresenceStatus.Available,
         Capabilities = [.. Capabilities()],
         Groups = settings.Current.GroupsEnabled
-            ? [.. groups.GetAll().Where(g => g.Role == GroupRole.Host).Take(PresencePacket.MaxGroups).Select(g => new PresenceGroup(g.Id, g.Name, g.Members.Count))]
+            ? [.. groups.GetAll().Where(g => g.Role == GroupRole.Host).Take(PresencePacket.MaxGroups).Select(g => new PresenceGroup(g.Id, g.Name, g.People.Count()))]
             : [],
         Department = profile.Department,
         AvatarTag = profile.AvatarTag,

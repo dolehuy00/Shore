@@ -145,6 +145,19 @@ public static class PeerApiEndpoints
 
         // ───────────── Groups (docs/05-protocol.md §4.4): handlers decide, unknown peers may only ask ─────────────
 
+        // On a group server: an owner's signed command; anyone may create a group there (docs/23-group-server.md §5.2).
+        api.Map("POST", "/groups/{groupId}/commands", RequiredAccess.AnyPeer, async request =>
+            await request.ReadJsonAsync<GroupCommandBody>() is not { } body ? Invalid()
+            : await groups.HandleCommandAsync(request.Caller, request.Route("groupId"), body) switch
+            {
+                GroupCommandResult.Done => NoContent(),
+                GroupCommandResult.NotFound => NotFound(),
+                GroupCommandResult.NotOwner => PeerResponse.Problem(HttpStatusCode.Forbidden, ApiErrorCodes.NotOwner),
+                GroupCommandResult.Full => Busy(),
+                GroupCommandResult.Exists => PeerResponse.Problem(HttpStatusCode.Conflict, ApiErrorCodes.InvalidRequest),
+                _ => Invalid(),
+            });
+
         // On the Host: someone asks to join (or accepts our invitation).
         api.Map("POST", "/groups/{groupId}/join-requests", RequiredAccess.AnyPeer, async request =>
             await request.ReadJsonAsync<GroupJoinRequestBody>() is not { } body ? Invalid()

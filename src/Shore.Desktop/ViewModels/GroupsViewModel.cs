@@ -11,6 +11,7 @@ using Shore.Engine;
 using Shore.Engine.Api;
 using Shore.Engine.Discovery;
 using Shore.Engine.Groups;
+using Shore.UI.ViewModels;
 
 namespace Shore.Desktop.ViewModels;
 
@@ -35,6 +36,7 @@ public sealed partial class GroupsViewModel : ObservableObject
     private readonly PeerDirectory directory;
     private readonly LocalDevice device;
     private readonly LocalPresence presence;
+    private readonly GroupServers servers;
     private readonly IDialogs dialogs;
     private readonly Dictionary<string, GroupCardViewModel> cards = [];
 
@@ -42,13 +44,15 @@ public sealed partial class GroupsViewModel : ObservableObject
     internal IDialogs Dialogs => dialogs;
 
     public GroupsViewModel(
-        GroupStore store, GroupService groups, PeerDirectory directory, PeerNames names, LocalDevice device, LocalPresence presence, IDialogs dialogs)
+        GroupStore store, GroupService groups, PeerDirectory directory, PeerNames names, LocalDevice device, LocalPresence presence, GroupServers servers,
+        IDialogs dialogs)
     {
         this.store = store;
         this.groups = groups;
         this.directory = directory;
         this.device = device;
         this.presence = presence;
+        this.servers = servers;
         this.dialogs = dialogs;
         Names = names;
 
@@ -85,9 +89,41 @@ public sealed partial class GroupsViewModel : ObservableObject
 
     internal DeviceId Me => device.DeviceId;
 
+    internal GroupService Service => groups;
+
+    /// <summary>On a group server we know of, when there is one and the user picks it (docs/23-group-server.md §5.2); else on this device.</summary>
     [RelayCommand]
     private async Task CreateAsync()
     {
+        GroupServerStatus[] usable;
+        using (var quick = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
+        {
+            usable = [.. (await servers.CheckAsync(quick.Token)).Where(s => s is { Error: null, Id: not null, Endpoint: not null })];
+        }
+
+        if (usable.Length > 0)
+        {
+            int choice = await dialogs.ChooseAsync(
+                L.T("Tạo nhóm"),
+                L.T("Nhóm trên máy chủ nhóm vẫn vào/ra thành viên được khi bạn tắt máy, và bạn quản trị nó từ máy mình."),
+                [.. usable.Select(s => L.F("Trên máy chủ nhóm {0}", s.Name ?? s.Address)), L.T("Trên máy này"), L.T("Hủy")]);
+            if (choice < 0 || choice > usable.Length)
+            {
+                return;
+            }
+
+            if (choice < usable.Length)
+            {
+                GroupServerStatus server = usable[choice];
+                if (await dialogs.PromptAsync(L.T("Tạo nhóm"), L.T("Tên nhóm:"), "") is { } name && !string.IsNullOrWhiteSpace(name))
+                {
+                    await RunAsync(L.T("Không tạo được nhóm"), () => groups.CreateOnServerAsync(server.Id!.Value, server.Endpoint, name));
+                }
+
+                return;
+            }
+        }
+
         if (await dialogs.PromptWithOptionAsync(L.T("Tạo nhóm"), L.T("Tên nhóm:"), "", HostOnlyText, false) is { } answer
             && !string.IsNullOrWhiteSpace(answer.Text))
         {
@@ -119,7 +155,7 @@ public sealed partial class GroupsViewModel : ObservableObject
             return;
         }
 
-        PickablePeer[] members = [.. group.Members.Where(m => m.DeviceId != Me).Select(m => Person(m.DeviceId, m.Name, isChecked: true))];
+        PickablePeer[] members = [.. group.People.Where(m => m.DeviceId != Me).Select(m => Person(m.DeviceId, m.Name, isChecked: true))];
         IReadOnlyList<PickablePeer>? picked = await dialogs.PickPeopleAsync(
             L.F("Gửi cho nhóm {0}", group.Name), L.T("Gửi"), L.T("Nhóm chưa có ai khác ngoài bạn."), members);
         if (picked is not null)
@@ -138,7 +174,7 @@ public sealed partial class GroupsViewModel : ObservableObject
 
     internal async Task InviteAsync(GroupCardViewModel card)
     {
-        if (store.Get(card.Id) is not { Role: GroupRole.Host } group)
+        if (!groups.CanManage(card.Id) || store.Get(card.Id) is not { } group)
         {
             return;
         }
@@ -162,10 +198,10 @@ public sealed partial class GroupsViewModel : ObservableObject
         }
     }
 
-    /// <summary>"Mời vào nhóm…" on a person's card: into one of the groups we host that they are not in yet.</summary>
+    /// <summary>"Mời vào nhóm…" on a person's card: into one of the groups we manage that they are not in yet.</summary>
     internal async Task InviteAsync(DeviceId peer, string name)
     {
-        Group[] open = [.. store.GetAll().Where(g => g.Role == GroupRole.Host && !g.Contains(peer)).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)];
+        Group[] open = [.. store.GetAll().Where(g => groups.CanManage(g.Id) && !g.Contains(peer)).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)];
         if (open.Length == 0)
         {
             return;
@@ -181,6 +217,17 @@ public sealed partial class GroupsViewModel : ObservableObject
 
     internal async Task EditAsync(GroupCardViewModel card)
     {
+        if (store.Get(card.Id) is { IsOnServer: true })
+        {
+            // No "Chỉ nhắn khi Host online" there: the server is the Host.
+            if (await dialogs.PromptAsync(L.T("Sửa nhóm"), L.T("Tên nhóm:"), card.Name) is { } name && !string.IsNullOrWhiteSpace(name))
+            {
+                await RunAsync(L.T("Không sửa được nhóm"), () => groups.RenameAsync(card.Id, name));
+            }
+
+            return;
+        }
+
         bool hostOnly = store.Get(card.Id)?.HostOnlyChat ?? false;
         if (await dialogs.PromptWithOptionAsync(L.T("Sửa nhóm"), L.T("Tên nhóm:"), card.Name, HostOnlyText, hostOnly) is { } answer
             && !string.IsNullOrWhiteSpace(answer.Text))
@@ -219,6 +266,25 @@ public sealed partial class GroupsViewModel : ObservableObject
         }
     }
 
+    /// <summary>The owner of a group on a group server makes a member a co-owner, or no longer one.</summary>
+    internal async Task SetCoOwnerAsync(GroupCardViewModel card, MemberViewModel member, bool coOwner)
+    {
+        if (!coOwner)
+        {
+            await RunAsync(L.T("Không đổi được chủ nhóm phụ"), () => groups.RemoveCoOwnerAsync(card.Id, member.DeviceId));
+            return;
+        }
+
+        int choice = await dialogs.ChooseAsync(
+            L.F("Đặt {0} làm chủ nhóm phụ?", member.Name),
+            L.F("{0} sẽ duyệt người xin vào, mời, loại thành viên và đổi tên nhóm được. Chỉ bạn đóng được nhóm.", member.Name),
+            [L.T("Đặt làm chủ nhóm phụ"), L.T("Hủy")]);
+        if (choice == 0)
+        {
+            await RunAsync(L.T("Không đổi được chủ nhóm phụ"), () => groups.AddCoOwnerAsync(card.Id, member.DeviceId));
+        }
+    }
+
     internal Task ApproveAsync(JoinRequestViewModel request) =>
         RunAsync(L.T("Không duyệt được"), () => groups.ApproveAsync(request.GroupId, request.PeerId));
 
@@ -251,7 +317,7 @@ public sealed partial class GroupsViewModel : ObservableObject
             cards.Remove(gone);
         }
 
-        List<GroupCardViewModel> mine = [.. all.Select(g => Card(g.Id).Update(g, store.GetRequests(g.Id), groups.IsHostReachable(g.Id)))];
+        List<GroupCardViewModel> mine = [.. all.Select(g => Card(g.Id).Update(g, groups.GetRequests(g.Id), groups.IsHostReachable(g.Id)))];
         if (!MyGroups.SequenceEqual(mine))
         {
             MyGroups.Clear();
@@ -425,13 +491,22 @@ public sealed partial class GroupCardViewModel(string id, GroupsViewModel owner)
     [NotifyPropertyChangedFor(nameof(CanDrop), nameof(CanLeave))]
     public partial bool IsHost { get; set; }
 
+    /// <summary>We approve, invite, remove and rename: the Host, or an owner of a group on a group server.</summary>
+    [ObservableProperty]
+    public partial bool CanManage { get; set; }
+
+    /// <summary>We close it: the Host, or the owner (not a co-owner) of a group on a group server.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanLeave))]
+    public partial bool CanClose { get; set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanDrop), nameof(LeaveText))]
     public partial bool IsPending { get; set; }
 
     public bool CanDrop => !IsPending;
 
-    public bool CanLeave => !IsHost;
+    public bool CanLeave => !CanClose;
 
     public string LeaveText => IsPending ? L.T("Hủy yêu cầu") : L.T("Rời nhóm");
 
@@ -454,29 +529,34 @@ public sealed partial class GroupCardViewModel(string id, GroupsViewModel owner)
         Name = group.Name;
         IsHost = group.Role == GroupRole.Host;
         IsPending = group.Role == GroupRole.Pending;
+        CanManage = owner.Service.CanManage(group.Id);
+        CanClose = IsHost || owner.Service.IsMainOwner(group.Id);
 
         Members =
         [
-            .. group.Members.Select(m => Member(m))
-                .OrderByDescending(m => m.IsHost)
+            .. group.People.Select(m => Member(group, m))
+                .OrderByDescending(m => m.HasRole)
                 .ThenBy(m => m.Name, StringComparer.Create(CultureInfo.CurrentCulture, ignoreCase: true)),
         ];
-        Requests = IsHost
+        Requests = CanManage
             ? [.. requests.Where(r => r.State != JoinRequestState.Declined).Select(r => new JoinRequestViewModel(r, owner))]
             : [];
 
         string hostName = IsHost ? L.T("bạn") : owner.Names.Of(group.HostId);
-        Subtitle = IsPending
+        Subtitle = group.IsOnServer
+            ? L.F("Máy chủ nhóm: {0} · {1} thành viên · {2} online", hostName, Members.Count, Members.Count(m => m.IsOnline))
+            : IsPending
             ? $"Host: {hostName}"
             : L.F("Host: {0} · {1} thành viên · {2} online", hostName, group.Members.Count, Members.Count(m => m.IsOnline));
-        StatusText = IsPending ? L.T("Đang chờ Host duyệt yêu cầu của bạn.")
+        StatusText = IsPending ? group.IsOnServer ? L.T("Đang chờ chủ nhóm duyệt yêu cầu của bạn.") : L.T("Đang chờ Host duyệt yêu cầu của bạn.")
+            : group.IsOnServer && hostReachable == false ? L.T("Máy chủ nhóm offline: vẫn gửi file cho nhau được, chỉ chưa vào/ra thành viên được.")
             : !IsHost && hostReachable == false ? L.T("Host offline: vẫn gửi file cho nhau được, chỉ chưa vào/ra thành viên được.")
             : null;
         return this;
     }
 
     /// <summary>A member row: who, on what device, whether they can be reached now, and where.</summary>
-    private MemberViewModel Member(GroupMember member)
+    private MemberViewModel Member(Group group, GroupMember member)
     {
         bool isMe = member.DeviceId == owner.Me;
         PeerInfo? live = isMe ? null : owner.Names.Live(member.DeviceId);
@@ -484,10 +564,15 @@ public sealed partial class GroupCardViewModel(string id, GroupsViewModel owner)
         string detail = isMe ? LocalDevice.HostName
             : live is null ? ""
             : $"{live.HostName} · {live.Address}";
+        bool mainOwner = group.IsOnServer && group.Owners![0] == member.DeviceId;
+        bool coOwner = group.IsOwner(member.DeviceId) && !mainOwner;
+        bool weOwn = owner.Service.IsMainOwner(group.Id);
         return new MemberViewModel(member.DeviceId, isMe ? L.T("Bạn") : owner.NameOf(member.DeviceId, member.Name),
-            member.IsHost, isOnline, IsHost && !isMe, this, owner)
+            ChatViewModel.RoleText(group, member), isOnline, CanManage && !isMe && !mainOwner && (!coOwner || weOwn), this, owner)
         {
             IsMe = isMe,
+            CanMakeCoOwner = weOwn && !isMe && !coOwner,
+            CanUnmakeCoOwner = weOwn && coOwner,
             KnownAs = member.Name,
             IsPhone = !isMe && owner.Names.IsPhone(member.DeviceId),
             IsBusy = live?.IsBusy == true,
@@ -522,13 +607,20 @@ public sealed partial class GroupCardViewModel(string id, GroupsViewModel owner)
 }
 
 public sealed partial class MemberViewModel(
-    DeviceId deviceId, string name, bool isHost, bool isOnline, bool canRemove, GroupCardViewModel card, GroupsViewModel owner)
+    DeviceId deviceId, string name, string? role, bool isOnline, bool canRemove, GroupCardViewModel card, GroupsViewModel owner)
 {
     public DeviceId DeviceId { get; } = deviceId;
 
     public string Name { get; } = name;
 
-    public bool IsHost { get; } = isHost;
+    /// <summary>"Host", "Chủ nhóm" or "Chủ nhóm phụ"; null for anyone else.</summary>
+    public string? Role { get; } = role;
+
+    public bool HasRole => Role is not null;
+
+    public bool CanMakeCoOwner { get; init; }
+
+    public bool CanUnmakeCoOwner { get; init; }
 
     public bool IsOnline { get; } = isOnline;
 
@@ -555,6 +647,12 @@ public sealed partial class MemberViewModel(
 
     [RelayCommand]
     private Task RemoveAsync() => owner.RemoveAsync(card, this);
+
+    [RelayCommand]
+    private Task MakeCoOwnerAsync() => owner.SetCoOwnerAsync(card, this, true);
+
+    [RelayCommand]
+    private Task UnmakeCoOwnerAsync() => owner.SetCoOwnerAsync(card, this, false);
 
     [RelayCommand]
     private Task RenameAsync() => owner.Names.AskAliasAsync(DeviceId, KnownAs);

@@ -1,6 +1,6 @@
 # 23 — Máy chủ nhóm, và nhóm P2P không chuyển hộ (G1–G7)
 
-> Trạng thái: **G1, G2 xong** (2026-12-20): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy. Nhóm trên máy chủ (G3–G7) là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
+> Trạng thái: **G1, G2, G3 xong** (2026-12-20): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy; tạo và quản trị nhóm trên máy chủ (chưa nhắn tin, chưa gửi file qua máy chủ). G4–G7 là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
 
 ## Có nên dựng máy chủ nhóm?
 
@@ -72,7 +72,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 - **Giữ** hàng đợi theo từng người nhận phía tác giả ([16 §3.1](16-group-chat.md)): tin chờ tới khi người đó online, không giới hạn thời gian, như nay. Đây là đường đi thẳng, máy nhận tự kiểm thành viên, nên không mở thêm lỗ nào.
 - **Giữ** chữ ký tác giả trên tin: tốn ít, bản cũ vẫn kiểm được, và máy chủ cần đúng cơ chế đó (§5.3). Lệnh thu hồi chỉ còn đi thẳng.
 - **Giữ** đánh dấu "Gửi lúc người này không còn trong nhóm" cho tin gửi thẳng lọt vào lúc danh sách chưa cập nhật ([ADR-016](decisions.md)): lỗ này nằm ở đường gửi thẳng, bỏ chuyển hộ không vá được. Nhóm cần kín hẳn thì "Chỉ nhắn khi Host online" hoặc nhóm có máy chủ.
-- Giao diện: dòng trong ⋮ › Thành viên của nhóm P2P: "Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm có máy chủ." Vế sau chỉ thêm khi có máy chủ (G3); G1 chỉ có vế đầu.
+- Giao diện: dòng trong ⋮ › Thành viên của nhóm P2P: "Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm có máy chủ." Vế sau chỉ thêm khi nhóm có máy chủ nhắn được tin (G4); tới đó chỉ có vế đầu.
 - Bản cũ: bản cũ kéo từ bản mới thì nhận `403`, bỏ qua như không gọi được ("thôi người đó tới lần sau"); bản mới không kéo từ bản cũ. Không cần cap mới.
 - Kèm theo, không cần máy chủ:
   - Quyền tải file của offer có `groupId`: chỉ thành viên của nhóm đó, bỏ nhánh `Trusted` (mục 6 ở §2). Offer không có `groupId` giữ như cũ.
@@ -97,6 +97,17 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 - Người dùng tạo nhóm "trên máy chủ" (chọn ở hộp Tạo nhóm khi biết có máy chủ). Máy chủ cho tạo theo chính sách (§9 Q2).
 - Người tạo là **chủ nhóm**: duyệt, từ chối, mời, loại, đổi tên, đóng. Mỗi lệnh ký bằng khóa thiết bị của chủ nhóm; máy chủ kiểm chữ ký rồi thực thi, và giữ nhật ký lệnh đã ký. Chủ nhóm không cần online để nhóm chạy, chỉ cần online khi duyệt.
 - Danh sách thành viên vẫn là danh sách ký ([07 §4.1](07-groups.md)), nay do máy chủ ký và phục vụ; thành viên long-poll máy chủ như long-poll Host ([ADR-011](decisions.md)).
+- Đã làm ở G3 (2026-12-20):
+  - Máy chủ là **Host** của nhóm (trong `Groups` của máy chủ, `IsHostedByMe`); chủ nhóm là **thành viên** trên máy mình. `Group.Owners` (cột `Owners`, migration 0021): chủ nhóm trước, rồi tối đa **2 chủ nhóm phụ**. `Group.People` là thành viên trừ máy chủ: máy chủ không hiện trong danh sách, không tính vào số người, không nhận file hay tin.
+  - Lệnh: `POST /api/v1/groups/{groupId}/commands`, thân `GroupCommandBody(Kind, Target, Text, IssuedAt, Key, Sig, AuthorName)`, ký bằng khóa thiết bị (`shore-group-command/1`, phủ groupId, tác giả, kind, target, text, issuedAt). Máy chủ kiểm khóa khớp `DeviceId` của bên gọi mTLS, kiểm quyền, ghi vào bảng `GroupCommands` (giữ cả khi nhóm đã đóng, nên id nhóm không bị dùng lại), rồi thực thi. `IssuedAt` chỉ tăng theo từng chủ nhóm của từng nhóm, nên phát lại một lệnh cũ bị từ chối (400). Hạn chế: chủ nhóm chỉnh đồng hồ lùi thì lệnh bị từ chối tới khi đồng hồ vượt lệnh cuối.
+  - Loại lệnh: `create`, `approve`, `decline`, `invite`, `remove`, `rename`, `close`, `add-owner`, `remove-owner`. Chủ nhóm phụ duyệt, từ chối, mời, loại thành viên thường, đổi tên. Chỉ chủ nhóm đóng nhóm, chọn hay bỏ chủ nhóm phụ, loại chủ nhóm phụ. Không ai loại được chủ nhóm; chủ nhóm không rời nhóm được (đóng nhóm thay). Chủ nhóm phụ rời nhóm thì thôi là chủ nhóm phụ. Trả lời: 204 xong, 403 `not_owner`, 404 không có nhóm (hay máy không phải máy chủ), 409 id đã có, 503 hết giới hạn.
+  - Giới hạn: 500 nhóm mỗi máy chủ (`MaxServerGroups`), 10 nhóm mỗi người tạo, 100 người mỗi nhóm. **Mọi máy** tạo được (§9 Q2); GPO giới hạn để sau.
+  - Danh sách ký có thêm `Owners`; danh sách có chủ nhóm ký với mục đích `shore-group-roster/2`, không lẫn với danh sách nhóm P2P. Câu trả lời long-poll có `Owners`, và **với chủ nhóm** thì kèm yêu cầu xin vào đang chờ (`Requests`): popup và thông báo hiện trên máy chủ nhóm như với Host. Có yêu cầu mới thì máy chủ trả lời ngay các long-poll đang chờ. Không chủ nhóm nào online thì yêu cầu chờ trên máy chủ.
+  - Mời: lệnh `invite` (máy chủ ghi là duyệt trước), rồi máy chủ nhóm báo người được mời, kèm `HostId` là máy chủ; người được mời gửi yêu cầu xin vào tới máy chủ và vào ngay.
+  - Tạo nhóm: hộp **Tạo nhóm** hỏi "Trên máy chủ nhóm *tên*" hay "Trên máy này" (điện thoại: "Trên điện thoại này") khi `GroupServers.CheckAsync` thấy máy chủ trả lời (chờ tối đa 3 giây). Nhóm trên máy chủ không có "Chỉ nhắn khi Host online". Địa chỉ máy chủ được nhớ sau lần gọi đầu, nên long-poll tới được máy chủ ở subnet khác.
+  - Giao diện PC và điện thoại: "Máy chủ nhóm: *tên* · N thành viên · M online", nhãn "Chủ nhóm" / "Chủ nhóm phụ", nút Mời / Sửa / Duyệt cho chủ nhóm và chủ nhóm phụ, Đóng nhóm chỉ cho chủ nhóm, ⋮ trên thành viên có "Đặt làm chủ nhóm phụ…" / "Bỏ chủ nhóm phụ". Mời từ thẻ trong Hàng xóm vào được nhóm mình quản trị trên máy chủ.
+  - **Chưa nhắn tin** tới G4: `GroupStore.CanChat` luôn sai với nhóm trên máy chủ, ô soạn khóa với dòng "Nhóm trên máy chủ nhóm: nhắn tin qua máy chủ sắp có. Gửi file cho nhóm từ trang Nhóm." Gửi file cho nhóm vẫn đi P2P giữa thành viên như nhóm P2P, tới G5.
+  - Hạn chế: presence chỉ chở 5 nhóm, nên "Nhóm trong mạng" chỉ thấy 5 nhóm đầu của máy chủ; còn lại vào bằng lời mời. Liệt kê nhóm qua API để sau.
 
 ### 5.3 Tin nhắn
 
@@ -138,7 +149,7 @@ Nhóm P2P giữ là P2P. Muốn lên máy chủ thì tạo nhóm mới trên má
 |---|---|---|
 | **G1** ✅ (2026-12-20) | Nhóm P2P: bỏ chuyển hộ (§4), quyền tải file nhóm chỉ theo thành viên, hỏi lại trước khi gửi file vào nhóm. Sửa [16](16-group-chat.md) và [ADR-016](decisions.md) | Không |
 | **G2** ✅ (2026-12-20) | `Shore.Server`: chạy Engine không giao diện, Windows Service; GPO `GroupServerAddresses`, cap `group-server`; Chẩn đoán hiện trạng thái máy chủ | Không |
-| **G3** | Nhóm có máy chủ: tạo, lệnh chủ nhóm ký, danh sách do máy chủ ký, long-poll; giao diện PC và điện thoại | G2 |
+| **G3** ✅ (2026-12-20) | Nhóm có máy chủ: tạo, lệnh chủ nhóm ký, chủ nhóm phụ, danh sách do máy chủ ký, long-poll; giao diện PC và điện thoại; ô soạn khóa tới G4 | G2 |
 | **G4** | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
 | **G5** | File qua máy chủ: tải lên, tải về, hạn và hạn mức, người vào sau thấy file còn hạn | G3; §9 Q1 |
 | **G6** | Thử thật: máy chủ là laptop (cài MSI), PC + OPPO + Nubia; tắt máy chủ giữa chừng; một điện thoại offline qua đêm; loại người khi chủ nhóm offline; file lớn khi người gửi đã tắt máy | G4, G5 |
