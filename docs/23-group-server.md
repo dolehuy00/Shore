@@ -1,0 +1,177 @@
+# 23 — Máy chủ nhóm, và nhóm P2P không chuyển hộ (G1–G7)
+
+> Trạng thái: **Kế hoạch** (2026-12-20), chưa code. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
+
+## Có nên dựng máy chủ nhóm?
+
+**Máy chủ không bắt buộc.** Không có máy chủ, Shore vẫn đủ mọi tính năng như bây giờ: gửi file, chat 1-1, nhóm P2P, Phát âm thanh. Công ty, phòng ban hay một nhóm người dùng tự quyết có dựng hay không. Đã có máy chủ thì mỗi lần tạo nhóm vẫn chọn được: nhóm P2P hay nhóm trên máy chủ.
+
+**Dựng máy chủ thì được thêm gì** (cho các nhóm tạo trên máy chủ):
+
+| Với nhóm P2P | Với nhóm có máy chủ |
+|---|---|
+| Người gửi và người nhận phải cùng online một lúc thì tin mới tới | Tin không mất, dù người nhận vắng cả tuần |
+| Người mới vào không thấy tin cũ | Người mới thấy lại tin cũ (theo chính sách giữ của máy chủ) |
+| File chỉ tải được khi người gửi còn mở máy, tối đa 24 giờ | File vẫn tải được khi người gửi đã tắt máy, trong thời hạn máy chủ giữ |
+| Người bị loại có thể còn lọt tin tới máy chưa biết tin loại | Bị loại là mất quyền ngay, ở mọi máy |
+| Máy ở mạng khác phải thấy được nhau | Chỉ cần mỗi máy gọi được máy chủ |
+| Tin thoại gửi riêng cho từng người, tốn mạng của người gửi | Gửi lên một lần, máy chủ phát |
+| "Đã nhận" đúng với những gì đi thẳng; thứ tự theo đồng hồ từng máy | "Đã nhận" chính xác, mọi máy cùng một thứ tự |
+
+**Phải trả gì:**
+
+- Một máy **bật 24/24** trong LAN và có người quản trị: cài, cập nhật, sao lưu, lo ổ đĩa.
+- Máy chủ tắt thì các nhóm trên nó **chỉ đọc** cho tới khi máy chủ bật lại (không mất tin). Nhóm P2P không bị ảnh hưởng.
+- Máy chủ **đọc được** tin và file của các nhóm trên nó; ai vào được ổ đĩa máy chủ là đọc được. Mã hóa đầu-cuối sẽ thêm sau (G7), khi đó máy chủ chỉ giữ bản mã.
+- Máy nào không gọi được máy chủ (Wi-Fi khách, VLAN chặn) thì không nhắn được trong các nhóm đó.
+
+**Nên dựng khi:** nhóm làm việc lâu dài, có người hay vắng (điện thoại, laptop đi công tác), cần chắc chắn không lỡ tin hay file, hoặc cần loại người là mất quyền ngay. **Không cần** cho nhóm tạm, nhóm trong một phòng, hay nơi không có ai lo một máy bật suốt.
+
+## 1. Mục tiêu
+
+| Làm | Không làm |
+|---|---|
+| Nhóm P2P: bỏ chuyển hộ (thành viên kéo tin thiếu từ nhau, [16 §3.6](16-group-chat.md)); mọi tính năng khác giữ nguyên, kể cả "Chỉ nhắn khi Host online" | Bắt mọi công ty dựng máy chủ: không có máy chủ thì app vẫn chạy như bây giờ |
+| Máy chủ nhóm: một máy luôn bật trong LAN làm Host, hòm thư và (tùy chọn) kho file cho các **nhóm có máy chủ** | Quay về P2P khi máy chủ tắt: làm vậy là mở lại các lỗ máy chủ vừa đóng |
+| Nhóm có máy chủ: không lỡ tin, một thứ tự cho mọi máy, biết chính xác ai đã nhận, người bị loại mất quyền ngay | Mã hóa đầu-cuối trong G2–G6: làm sau, ở G7 (§9 Q4) |
+| Chạy máy chủ không cần giao diện (Windows Service), cấu hình bằng GPO như Bridge | Chat 1-1, gửi file 1-1, Phát âm thanh: vẫn P2P, không đi qua máy chủ |
+
+## 2. Hiện nay
+
+Chat nhóm gửi thẳng từ tác giả tới từng thành viên, ai lỡ thì kéo từ thành viên khác ([16 §3](16-group-chat.md)); file nhóm là offer do người gửi phục vụ ([16 §6.3](16-group-chat.md)). Đọc lại code và thử ba máy (2026-12-20, [20 §7](20-phone-host.md)) cho thấy các chỗ yếu:
+
+1. File chỉ tải được từ người gửi: người gửi tắt máy thì không ai tải được, hết hạn sau 24 giờ, người vào sau không thấy.
+2. Lỡ tin không báo: chuyển hộ chỉ phục vụ 30 ngày / 1.000 tin gần nhất (`HistoryWindow`).
+3. Chỉ gửi tới máy discovery đang thấy Online (`SendAllPendingAsync`).
+4. Máy chưa biết ai vừa bị loại vẫn nhận tin của người đó ([16 §3.6](16-group-chat.md) "Còn hở").
+5. Tin thoại nhân theo số người; "Đã nhận" của tin chuyển hộ là điều tác giả biết muộn; thứ tự dựa vào đồng hồ từng máy.
+6. Người bị loại mà vẫn là liên hệ thì vẫn tải được file nhóm cũ (`CanExchangeFiles` = `Trusted || IsMember`).
+7. 📎 trong hội thoại nhóm gửi ngay cho cả nhóm, không hỏi lại (sự cố khi thử, 2026-12-20).
+
+Mục 6 và 7 sửa riêng, không cần máy chủ (§6 G1).
+
+## 3. Hai loại nhóm
+
+| | Nhóm P2P (sau G1) | Nhóm có máy chủ |
+|---|---|---|
+| Ai giữ danh sách thành viên | Host (một máy người dùng) | Máy chủ, theo lệnh chủ nhóm ký (§5.2) |
+| Tin đi đường nào | Tác giả gửi thẳng từng thành viên | Tác giả gửi một lần lên máy chủ, máy chủ phát |
+| Người nhận offline | Tác giả giữ tin, gửi khi hai bên cùng online | Máy chủ giữ; về online thì lấy phần thiếu theo số thứ tự |
+| Tác giả tắt máy trước khi người nhận online | **Lỡ** (không chuyển hộ) | Không lỡ |
+| Người mới vào | Không thấy tin cũ | Thấy tin cũ theo chính sách máy chủ (§9 Q3) |
+| Thứ tự | Giờ gửi của tác giả, luôn sau tin mới nhất đã thấy (như nay) | Số thứ tự máy chủ cấp, giống nhau ở mọi máy |
+| "Đã nhận" | Chính xác (chỉ có gửi thẳng) | Chính xác (máy chủ biết từng người đã lấy tới đâu) |
+| File | Offer từ người gửi | Lên máy chủ một lần, tải từ máy chủ (§9 Q1) |
+| Host / máy chủ tắt | Vẫn nhắn (trừ "Chỉ nhắn khi Host online") | Nhóm chỉ đọc |
+| Người bị loại | Mất quyền khi danh sách tới từng máy | Mất quyền ngay: một chỗ kiểm |
+| Cần gì | Không cần gì thêm | Một máy luôn bật mà mọi thành viên gọi được |
+
+## 4. Nhóm P2P: bỏ chuyển hộ (G1)
+
+- **Bỏ** `GET /chat/groups/{id}/index`, `POST /chat/groups/{id}/fetch` (trả `404` như route lạ) và `PullAllAsync` / `PullFromAsync`, con trỏ kéo, `HistoryBefore` (`GroupChatService.PassingOn.cs`).
+- **Giữ** hàng đợi theo từng người nhận phía tác giả ([16 §3.1](16-group-chat.md)): tin chờ tới khi người đó online, không giới hạn thời gian, như nay. Đây là đường đi thẳng, máy nhận tự kiểm thành viên, nên không mở thêm lỗ nào.
+- **Giữ** chữ ký tác giả trên tin: tốn ít, bản cũ vẫn kiểm được, và máy chủ cần đúng cơ chế đó (§5.3). Lệnh thu hồi chỉ còn đi thẳng.
+- **Giữ** đánh dấu "Gửi lúc người này không còn trong nhóm" cho tin gửi thẳng lọt vào lúc danh sách chưa cập nhật ([ADR-016](decisions.md)): lỗ này nằm ở đường gửi thẳng, bỏ chuyển hộ không vá được. Nhóm cần kín hẳn thì "Chỉ nhắn khi Host online" hoặc nhóm có máy chủ.
+- Giao diện: dòng trong ⋮ › Thành viên của nhóm P2P: "Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm có máy chủ."
+- Bản cũ: bản cũ kéo từ bản mới thì nhận `404`, bỏ qua như không gọi được ("thôi người đó tới lần sau"); bản mới không kéo từ bản cũ. Không cần cap mới.
+- Kèm theo, không cần máy chủ:
+  - Quyền tải file của offer có `groupId`: chỉ thành viên của nhóm đó, bỏ nhánh `Trusted` (mục 6 ở §2). Offer không có `groupId` giữ như cũ.
+  - 📎 / kéo thả / Ctrl+V trong hội thoại nhóm hỏi lại trước khi gửi: "Gửi *tên file* cho *n* người trong *nhóm*?" (mục 7 ở §2).
+
+## 5. Máy chủ nhóm
+
+### 5.1 Vai trò
+
+- Một bản Shore chạy **không giao diện** (Windows Service; Linux sau, [ADR-014](decisions.md)), cùng Engine, có `DeviceId` riêng như mọi máy. Cần một host project mới (`Shore.Server`): hiện Engine chỉ chạy trong app có giao diện và trong test.
+- Máy biết máy chủ qua GPO `GroupServerAddresses` (như `BridgeAddresses`), multicast `caps: ["group-server"]`, hoặc nhập tay. Máy chủ có thể kiêm Bridge.
+- Máy chủ là Host của mọi nhóm có máy chủ, hòm thư của các nhóm đó, và (tùy §9 Q1) kho file của chúng. Nó **không quyết định** ai vào, ai bị loại (§5.2).
+
+### 5.2 Quản trị nhóm
+
+- Người dùng tạo nhóm "trên máy chủ" (chọn ở hộp Tạo nhóm khi biết có máy chủ). Máy chủ cho tạo theo chính sách (§9 Q2).
+- Người tạo là **chủ nhóm**: duyệt, từ chối, mời, loại, đổi tên, đóng. Mỗi lệnh ký bằng khóa thiết bị của chủ nhóm; máy chủ kiểm chữ ký rồi thực thi, và giữ nhật ký lệnh đã ký. Chủ nhóm không cần online để nhóm chạy, chỉ cần online khi duyệt.
+- Danh sách thành viên vẫn là danh sách ký ([07 §4.1](07-groups.md)), nay do máy chủ ký và phục vụ; thành viên long-poll máy chủ như long-poll Host ([ADR-011](decisions.md)).
+
+### 5.3 Tin nhắn
+
+- Tác giả ký tin như nay rồi `POST` lên máy chủ. Máy chủ kiểm: người gửi đang là thành viên, chữ ký đúng. Đạt thì cấp **số thứ tự trong nhóm** (`seq`) và giờ máy chủ, lưu, trả `seq` cho tác giả.
+- Phát: thành viên đang long-poll nhận ngay tin mới cùng danh sách (một kết nối, không thêm vòng 30 giây). Thành viên về online thì hỏi `after={seq cuối đã có}`; thấy hở số thì hỏi lại đúng đoạn đó. Không có cửa sổ 30 ngày: máy chủ giữ theo chính sách (§9 Q3).
+- Máy chủ không giả được tin (chữ ký tác giả), nhưng có thể giấu tin. Mỗi tác giả đánh **số đếm riêng** vào tin (trong phần được ký); máy nhận thấy số đếm của một người nhảy cóc thì báo "thiếu tin của *tên*".
+- "Đã nhận": máy chủ biết mỗi thành viên đã lấy tới `seq` nào; "Đã xem": receipt gửi lên máy chủ, máy chủ chỉ chuyển cho tác giả ([16 §3.3](16-group-chat.md), D2). Thu hồi, sửa, cảm xúc đi cùng đường, có `seq` riêng.
+- Tin thoại lên máy chủ một lần.
+
+### 5.4 File
+
+- Đề xuất (§9 Q1): gửi file trong nhóm có máy chủ = tải lên máy chủ một lần; thành viên tải từ máy chủ, dùng lại Range / ETag / nối lại 60 giây ([06](06-file-transfer.md)). Máy chủ kiểm thành viên ở mỗi lần tải, nên người bị loại mất quyền ngay.
+- Máy chủ giữ file theo thời hạn và hạn mức của nhóm (GPO); hết hạn thì thẻ thành "File đã hết hạn trên máy chủ". Người vào sau thấy và tải được file còn hạn.
+- File đã tải về máy người nhận vẫn là của họ, vĩnh viễn ([Q6/Q8](open-questions.md)).
+
+### 5.5 Máy chủ tắt
+
+- Nhóm có máy chủ **chỉ đọc**: ô soạn khóa ("Máy chủ nhóm đang offline"), như "Chỉ nhắn khi Host online" bây giờ. Không quay về P2P.
+- Về online thì mọi máy lấy phần thiếu theo `seq`, không mất gì.
+
+### 5.6 Bảo mật
+
+- Kênh: mTLS như mọi lần gọi máy khác ([04](04-identity-security.md)). Máy chủ chỉ trả lời thành viên của đúng nhóm.
+- Tới G6, máy chủ **đọc được** tin và file của các nhóm có máy chủ; ai có quyền vào ổ đĩa máy chủ là đọc được. Phải nói rõ với khách hàng; dữ liệu trên máy chủ nên nằm trên ổ mã hóa (BitLocker). G7 thêm mã hóa đầu-cuối để máy chủ chỉ giữ bản mã (§9 Q4).
+- Máy chủ là đích tấn công duy nhất cho các nhóm đó: giới hạn tốc độ, hạn mức theo nhóm, nhật ký kiểm tra ([11 §9](11-windows-deployment.md)) ghi tạo / vào / rời / loại / đóng nhóm và file, không ghi nội dung tin.
+
+### 5.7 Triển khai
+
+- MSI có tùy chọn cài máy chủ (Windows Service, rule firewall Domain + Private), hoặc MSI riêng (§9 Q6). Sao lưu: thư mục dữ liệu máy chủ (SQLite + file) và danh tính ([ADR-013](decisions.md)).
+- Giới hạn giữ như nhóm P2P: 100 người mỗi nhóm; số nhóm mỗi máy chủ theo cấu hình.
+
+### 5.8 Nhóm đang có
+
+Nhóm P2P giữ là P2P. Muốn lên máy chủ thì tạo nhóm mới trên máy chủ và mời lại; lịch sử không chuyển sang (§9 Q5).
+
+## 6. Các bước
+
+| Bước | Nội dung | Phụ thuộc |
+|---|---|---|
+| **G1** | Nhóm P2P: bỏ chuyển hộ (§4), quyền tải file nhóm chỉ theo thành viên, hỏi lại trước khi gửi file vào nhóm. Sửa [16](16-group-chat.md) và [ADR-016](decisions.md) | Không |
+| **G2** | `Shore.Server`: chạy Engine không giao diện, Windows Service; GPO `GroupServerAddresses`, cap `group-server`; Chẩn đoán hiện trạng thái máy chủ | Không |
+| **G3** | Nhóm có máy chủ: tạo, lệnh chủ nhóm ký, danh sách do máy chủ ký, long-poll; giao diện PC và điện thoại | G2 |
+| **G4** | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
+| **G5** | File qua máy chủ: tải lên, tải về, hạn và hạn mức, người vào sau thấy file còn hạn | G3; §9 Q1 |
+| **G6** | Thử thật: máy chủ là laptop (cài MSI), PC + OPPO + Nubia; tắt máy chủ giữa chừng; một điện thoại offline qua đêm; loại người khi chủ nhóm offline; file lớn khi người gửi đã tắt máy | G4, G5 |
+| **G7** | Mã hóa đầu-cuối cho nhóm có máy chủ: khóa nhóm, xoay khóa khi có người rời hay bị loại, người mới nhận khóa cho phần lịch sử được thấy; máy chủ chỉ giữ bản mã. Thiết kế riêng trước khi làm (§9 Q4) | G6 |
+
+G1 độc lập, làm trước được.
+
+## 7. Lỗ nào đóng
+
+| Chỗ yếu (§2) | Nhóm P2P sau G1 | Nhóm có máy chủ |
+|---|---|---|
+| 1 File chỉ từ người gửi | Còn (thiết kế) | Đóng (G5) |
+| 2 Lỡ tin không báo | Không còn "cửa sổ 30 ngày", nhưng lỡ khi tác giả và người nhận không cùng online; nói rõ ở giao diện | Đóng: hở `seq` thì lấy lại |
+| 3 Phụ thuộc discovery | Còn | Đóng: chỉ cần gọi được máy chủ |
+| 4 Người bị loại lọt tin | Còn (đánh dấu); kín hẳn thì "Chỉ nhắn khi Host online" | Đóng |
+| 5 Thoại nhân N, "Đã nhận" muộn, đồng hồ | Thoại còn; "Đã nhận" đúng (chỉ gửi thẳng); đồng hồ như nay | Đóng |
+| 6 Liên hệ bị loại tải file cũ | Đóng (G1) | Đóng |
+| 7 📎 không hỏi lại | Đóng (G1) | Đóng |
+
+## 8. Rủi ro
+
+| Rủi ro | Cách xử lý |
+|---|---|
+| Máy chủ là điểm chết của các nhóm trên nó | Nhóm chỉ đọc khi máy chủ tắt, không mất tin; khách hàng chọn máy luôn bật; Chẩn đoán báo rõ. Nhóm P2P không bị ảnh hưởng |
+| Máy không gọi được máy chủ (Wi-Fi khách, VLAN chặn) | Chẩn đoán chỉ ra; tài liệu triển khai liệt kê cổng cần mở |
+| Bản cũ xin vào nhóm có máy chủ rồi chat P2P | Máy chủ chỉ nhận người có cap `group-server`; bản cũ thấy "Cần bản mới" |
+| Ổ đĩa máy chủ đầy vì file | Hạn mức theo nhóm, thời hạn giữ, cảnh báo cho quản trị |
+| Mất chủ nhóm (đổi máy không sao lưu) | Sao lưu danh tính; §9 Q2 có thêm chủ nhóm phụ |
+| Bỏ chuyển hộ làm người dùng nhóm P2P lỡ tin mà trước đây nhận được | Dòng giải thích ở nhóm P2P; khách hàng cần thì dùng máy chủ |
+| Khối lượng việc lớn (G2–G5) | G1 tách riêng; G2–G6 chỉ làm khi có khách hàng cần |
+
+## 9. Đã chốt (2026-12-20)
+
+| # | Câu hỏi | Kết luận |
+|---|---|---|
+| Q1 | Máy chủ có giữ file không? | **Có**, theo đề xuất: hạn mặc định 7 ngày và hạn mức mỗi nhóm (GPO). Không giữ thì chỗ yếu số 1 còn nguyên, mất nửa lý do có máy chủ |
+| Q2 | Ai được tạo nhóm trên máy chủ, có chủ nhóm phụ không? | Theo đề xuất: mặc định **mọi máy gọi được máy chủ**; GPO giới hạn theo danh sách. Chủ nhóm mời thêm **tối đa 2 chủ nhóm phụ** để mất máy không mất quyền quản trị |
+| Q3 | Máy chủ giữ tin bao lâu, người mới thấy từ đâu? | **Cấu hình được (GPO), mặc định giữ vĩnh viễn.** Người mới thấy toàn bộ tin còn giữ; tùy chọn nhóm "người mới chỉ thấy từ lúc vào" |
+| Q4 | Có cần máy chủ không đọc được tin (mã hóa đầu-cuối)? | **Có, nhưng sau các tính năng cơ bản** (G7, sau G6). Từ G2 tới G6 máy chủ đọc được tin; khóa nhóm và xoay khóa khi loại người thiết kế riêng ở G7 |
+| Q5 | Chuyển nhóm P2P đang có lên máy chủ? | Theo đề xuất: **không chuyển**; tạo nhóm mới và mời lại |
+| Q6 | Máy chủ cài thế nào? | Theo đề xuất: **tùy chọn trong MSI hiện có** (`SERVER_MODE=1`), cùng phiên bản với app, cập nhật cùng lúc |
+| Q7 | Máy chủ có nhận cả chat 1-1 (hòm thư khi người kia offline)? | Theo đề xuất: **không**; 1-1 vẫn P2P như [15](15-chat.md). Cân nhắc lại sau G6 |

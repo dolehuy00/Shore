@@ -243,3 +243,26 @@ Mỗi mục: **Bối cảnh → Quyết định → Hệ quả**. Trạng thái:
 - ❌ Người mới vào không thấy tin cũ của người đã rời.
 - ❌ Máy bị lỡ tin của một người, nếu người đó rời trước khi máy kịp kéo, thì không bao giờ nhận được tin đó. Máy đã có tin từ trước thì vẫn giữ và hiện như cũ.
 
+## ADR-017 — Máy chủ nhóm tùy chọn; nhóm P2P bỏ chuyển hộ
+
+**Trạng thái:** Đề xuất (2026-12-20). Chi tiết ở [23](23-group-server.md).
+
+**Bối cảnh:** Thử ba máy và đọc lại code (2026-12-20) cho thấy chat nhóm P2P không bảo đảm được tin tới đủ và đúng: file chỉ tải được từ người gửi, chuyển hộ chỉ phục vụ 30 ngày / 1.000 tin và lỡ thì không báo, máy chưa biết ai vừa bị loại vẫn nhận tin của người đó. Một số khách hàng cần chat nhóm thông suốt; số khác không có ai lo một máy luôn bật. ADR-016 từng bỏ phương án "server đứng giữa" vì đi ngược ADR-001.
+
+**Quyết định:**
+- **Máy chủ nhóm là tùy chọn.** Một bản Shore chạy không giao diện trên máy luôn bật làm Host, hòm thư (số thứ tự, giữ tin) và kho file cho các nhóm tạo trên nó. Không có máy chủ thì app chạy như nay; có máy chủ thì mỗi nhóm vẫn chọn P2P hay máy chủ. ADR-001 giữ nguyên cho mọi thứ khác: mặc định không có server, 1-1 và gửi file 1-1 vẫn P2P.
+- Máy chủ không tự quyết thành viên: chủ nhóm ký lệnh, máy chủ thực thi.
+- Máy chủ tắt thì nhóm trên nó chỉ đọc; **không** quay về P2P.
+- **Nhóm P2P bỏ chuyển hộ**: tin chỉ đi thẳng từ tác giả, tác giả giữ hàng đợi tới khi người nhận online. Mọi tính năng khác của nhóm P2P giữ nguyên, kể cả "Chỉ nhắn khi Host online".
+
+**Đã cân nhắc và bỏ:**
+- **Buộc Host online 24/24**: không ép được với PC hay điện thoại; thực chất là bắt mọi nhóm bật "Chỉ nhắn khi Host online", làm nhóm do điện thoại làm Host gần như không dùng được.
+- **Nhóm P2P chỉ ai đang online mới nhận**: laptop ngủ hay điện thoại rớt Wi-Fi một nhịp là lỡ tin; không vá được lỗ nào mà hàng đợi của tác giả mở ra.
+- **Máy chủ tắt thì quay về P2P**: mở lại đúng các lỗ máy chủ vừa đóng.
+
+**Hệ quả:**
+- ✅ Nhóm có máy chủ: không lỡ tin, một thứ tự, "Đã nhận" chính xác, người bị loại mất quyền ngay, file còn tải được khi người gửi đã tắt máy.
+- ✅ Nhóm P2P đơn giản hơn: mỗi tin nhận được là do chính tác giả gửi tới; bỏ được index / fetch và cửa sổ lịch sử.
+- ❌ Nhóm P2P: tác giả và người nhận không cùng online thì lỡ tin; người mới vào không thấy tin cũ.
+- ❌ Nhóm có máy chủ: cần một máy bật 24/24 có người quản trị; máy chủ đọc được tin và file của các nhóm trên nó cho tới khi có mã hóa đầu-cuối (G7, sau các tính năng cơ bản); máy chủ tắt thì nhóm đứng.
+
