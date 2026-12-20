@@ -223,7 +223,7 @@ Mỗi mục: **Bối cảnh → Quyết định → Hệ quả**. Trạng thái:
 
 ## ADR-016 — Không chuyển hộ tin của người đã rời hay bị loại khỏi nhóm
 
-**Trạng thái:** Chấp nhận (2026-10-22, C5; bổ sung 2026-10-31)
+**Trạng thái:** Chấp nhận (2026-10-22, C5; bổ sung 2026-10-31). Phần chuyển hộ hết hiệu lực từ G1 (2026-12-20), khi nhóm P2P bỏ hẳn chuyển hộ ([ADR-017](decisions.md)); phần đánh dấu tin lọt vẫn giữ.
 
 **Bối cảnh:** Thành viên kéo tin còn thiếu từ nhau ([16 §3.6](16-group-chat.md)). Mỗi tin ký bằng khóa tác giả nên người chuyển không sửa được nội dung, nhưng giờ gửi do tác giả tự ghi. Một người đã bị loại, cùng phe với một thành viên còn lại, có thể ký tin mới, ghi lùi giờ về lúc còn trong nhóm, rồi nhờ thành viên kia đưa vào lịch sử. Chữ ký vẫn đúng, nên không ai phân biệt được với tin thật.
 
@@ -245,7 +245,7 @@ Mỗi mục: **Bối cảnh → Quyết định → Hệ quả**. Trạng thái:
 
 ## ADR-017 — Máy chủ nhóm tùy chọn; nhóm P2P bỏ chuyển hộ
 
-**Trạng thái:** Đề xuất (2026-12-20). Chi tiết ở [23](23-group-server.md).
+**Trạng thái:** Chấp nhận (2026-12-20). Phần nhóm P2P xong ở G1 (2026-12-20); máy chủ nhóm chưa làm (G2–G7). Chi tiết ở [23](23-group-server.md).
 
 **Bối cảnh:** Thử ba máy và đọc lại code (2026-12-20) cho thấy chat nhóm P2P không bảo đảm được tin tới đủ và đúng: file chỉ tải được từ người gửi, chuyển hộ chỉ phục vụ 30 ngày / 1.000 tin và lỡ thì không báo, máy chưa biết ai vừa bị loại vẫn nhận tin của người đó. Một số khách hàng cần chat nhóm thông suốt; số khác không có ai lo một máy luôn bật. ADR-016 từng bỏ phương án "server đứng giữa" vì đi ngược ADR-001.
 

@@ -232,6 +232,8 @@
                 <PathIcon Data="{StaticResource Icon.Dismiss}" Width="12" Height="12" />
               </Button>
             </Grid>
+            <TextBlock DockPanel.Dock="Bottom" Classes="muted" Text="{Binding DetailsNote}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                       IsVisible="{Binding DetailsNote, Converter={x:Static ObjectConverters.IsNotNull}}" />
             <ScrollViewer>
               <ItemsControl ItemsSource="{Binding Details}">
                 <ItemsControl.ItemTemplate>

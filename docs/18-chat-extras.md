@@ -1,6 +1,8 @@
 # 18 — Tin nhắn: tìm, trả lời, @nhắc tên, sửa, cảm xúc (C6)
 
 > Trạng thái: **C6 xong** (C6a–C6d, 2026-10-31), theo kế hoạch đã chốt (§8). Nối tiếp [15](15-chat.md) (1-1) và [16](16-group-chat.md) (nhóm), lúc đó để sau: "@nhắc tên, cảm xúc, trả lời trích dẫn, sửa tin", và "tìm trong tin nhắn" ([17](17-ui-cleanup.md) U5a).
+>
+> Từ G1 (2026-12-20) nhóm P2P bỏ chuyển hộ ([16 §3.6](16-group-chat.md)): những chỗ dưới đây nói về chuyển hộ là thiết kế và kết quả thử tới lúc đó. Chữ ký trên trả lời, nhắc tên và lệnh sửa vẫn giữ.
 
 ## 1. Mục tiêu
 

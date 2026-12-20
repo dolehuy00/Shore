@@ -57,7 +57,7 @@ public sealed record GroupChatConversation(string GroupId, string Name, GroupCha
 
 /// <summary>
 /// Messages to a whole group (docs/16-group-chat.md §3), apart from 1-1 ones: the author sends each one to every other
-/// member, now or when that member is next online, and signs it, so it stays the author's whoever passes it on. Only
+/// member, now or when that member is next online, and signs it. Members do not pass messages on to each other. Only
 /// members of that group, by this device's member list, may send or be sent to; nobody needs to be a contact.
 /// </summary>
 public sealed partial class GroupChatService : BackgroundService
@@ -65,30 +65,13 @@ public sealed partial class GroupChatService : BackgroundService
     /// <summary>A member's list may lag behind the Host's for a long-poll or two: "not a member" is tried again this long.</summary>
     public static readonly TimeSpan NotMemberGrace = TimeSpan.FromMinutes(2);
 
-    /// <summary>What members pass on to each other (docs/16-group-chat.md §3.6): this far back, and at most this many.</summary>
-    public static readonly TimeSpan HistoryWindow = TimeSpan.FromDays(30);
-
-    public const int HistoryMessages = 1_000;
-
     /// <summary>Further ahead than this, a message's time is a broken clock or an attempt to stay at the bottom.</summary>
     private static readonly TimeSpan MaxAhead = TimeSpan.FromDays(1);
 
-    private const int MaxIndexEntries = 500;
-    private const int MaxFetch = 50;
-
-    /// <summary>A fetch answer stops adding voice messages past this (always at least one message).</summary>
-    private const int MaxFetchBytes = 2 * 1024 * 1024;
-
-    /// <summary>Index and fetch calls a member may make each second.</summary>
-    private const int MaxPullsPerSecond = 10;
-
-    /// <summary>Members online are pulled from this often, besides when they come online and when groups change.</summary>
-    private static readonly TimeSpan PullEvery = TimeSpan.FromMinutes(5);
-
-    /// <summary>The next <c>Seq</c>: storing or taking back a message puts it after everything members pulled before.</summary>
+    /// <summary>The next <c>Seq</c>: storing, editing or taking back a message puts it after everything before.</summary>
     private const string NextSeq = "(SELECT COALESCE(MAX(Seq), 0) + 1 FROM ChatGroupMessages)";
 
-    /// <summary>Deleted here: only the id stays, so nobody passes it on to us again (docs/16-group-chat.md §3.4).</summary>
+    /// <summary>Deleted here: only the id stays, so the author sending it again does not bring it back (docs/16-group-chat.md §3.4).</summary>
     private const string Tombstone = "Deleted = 1, Text = NULL, VoicePath = NULL, DurationMs = NULL, Wave = NULL, State = 'read'";
 
     private static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(30);
@@ -106,11 +89,6 @@ public sealed partial class GroupChatService : BackgroundService
 
     /// <summary>A voice message goes to at most this many members at once: up to 2 MB each, to a group of up to 100.</summary>
     private readonly SemaphoreSlim voiceUploads = new(4);
-
-    /// <summary>One pull per member at a time, like sending; a call while it runs makes it pull once more when done.</summary>
-    private readonly HashSet<DeviceId> pulling = [];
-    private readonly HashSet<DeviceId> pullAgain = [];
-    private readonly Dictionary<DeviceId, (long Second, int Count)> pullRates = [];
 
     private readonly SqliteDatabase database;
     private readonly AppPaths paths;
@@ -514,7 +492,7 @@ public sealed partial class GroupChatService : BackgroundService
     /// <summary>
     /// "Sửa" (docs/18-chat-extras.md §5): new words for one of our text messages. One that reached nobody yet is signed
     /// again and goes with them, not marked as edited. Otherwise, within <see cref="ChatService.EditWindow"/> of sending:
-    /// a signed edit, told to the members who have it and passed on with the message to all the others.
+    /// a signed edit, told to the members who have it and sent with the message to all the others.
     /// </summary>
     /// <returns>False when it can no longer be edited (too late, taken back, or not one of our text messages).</returns>
     /// <exception cref="ArgumentException">Empty, or longer than <see cref="ChatService.MaxTextLength"/>.</exception>
@@ -557,7 +535,7 @@ public sealed partial class GroupChatService : BackgroundService
 
     /// <summary>
     /// New words for our <paramref name="message"/>: <paramref name="edited"/>, with a signed edit newer than any before
-    /// and a new place in Seq, so members pulling learn; otherwise the message signed again, as if sent so.
+    /// and a new place in Seq; otherwise the message signed again, as if sent so.
     /// </summary>
     private async Task SetWordsAsync(SqliteConnection connection, MessageRow message, string text, bool edited)
     {
@@ -622,7 +600,6 @@ public sealed partial class GroupChatService : BackgroundService
                 "SELECT Id, PeerId FROM ChatGroupDeliveries WHERE GroupId = @groupId AND Id IN @mine AND State IN ('delivered', 'read');",
                 new { groupId, mine })];
             await using SqliteTransaction transaction = connection.BeginTransaction();
-            // Members who got it some other way learn of the recall by pulling: it moves up in Seq.
             await connection.ExecuteAsync(
                 $"""
                 UPDATE ChatGroupMessages SET Kind = 'recalled', Text = NULL, VoicePath = NULL, DurationMs = NULL, Wave = NULL, RecallSig = @sig, Seq = {NextSeq}

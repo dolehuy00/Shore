@@ -47,7 +47,7 @@ internal static class GroupChatSignature
 
     /// <summary>
     /// Signs new words for a text message (docs/18-chat-extras.md §5): with everything else its own signature covers, so
-    /// the edited message stands on this alone when passed on.
+    /// the edited message stands on this alone when sent later to a member who did not have it.
     /// </summary>
     public static byte[] SignEdit(ECDsa key, GroupChatContent content, long editedAtMs) =>
         key.SignData(EditBytes(content, editedAtMs), HashAlgorithmName.SHA256);

@@ -21,16 +21,9 @@ public sealed partial class GroupChatService
         try
         {
             await MarkFromRemovedAsync();
-            DateTimeOffset pulled = DateTimeOffset.MinValue;
             while (!stoppingToken.IsCancellationRequested)
             {
                 await SendAllPendingAsync(stoppingToken);
-                if (timeProvider.GetUtcNow() - pulled >= PullEvery)
-                {
-                    pulled = timeProvider.GetUtcNow();
-                    await PullAllAsync(stoppingToken);
-                }
-
                 await Task.Delay(RetryEvery, timeProvider, stoppingToken);
             }
         }
@@ -49,20 +42,18 @@ public sealed partial class GroupChatService
         if (change.Kind != PeerChangeKind.Removed && change.Peer.State == PeerState.Online)
         {
             Kick(change.Peer.DeviceId);
-            KickPull(change.Peer.DeviceId);
         }
     }
 
-    /// <summary>A group joined (or its members changed): what those online hold that we lack.</summary>
+    /// <summary>A group joined (or its members changed): what came from those now out of it.</summary>
     private void OnGroupsChanged(object? sender, EventArgs e)
     {
-        _ = PullAllAsync(CancellationToken.None);
         _ = MarkFromRemovedAsync();
     }
 
     /// <summary>
     /// What reached us from someone while they were out of the group and our member list did not know
-    /// (docs/16-group-chat.md §3.6): kept, marked as such, and no longer passed on. Judged by when it reached us, which
+    /// (docs/16-group-chat.md §3.6): kept, and marked as such. Judged by when it reached us, which
     /// they cannot set:
     /// <list type="bullet">
     /// <item>within a time out the Host's signed list names (until they were let in again, if they were), read in our

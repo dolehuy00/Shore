@@ -145,9 +145,12 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
         }
     }
 
-    /// <summary>Who may offer us files and download ours: contacts, or members of the group the offer belongs to.</summary>
+    /// <summary>
+    /// Who may offer us files and download ours: for an offer of a group, its members only, contacts or not
+    /// (docs/23-group-server.md §4); for any other, contacts.
+    /// </summary>
     public bool CanExchangeFiles(DeviceId peer, string? groupId) =>
-        trust.GetLevel(peer) == TrustLevel.Trusted || (groupId is not null && IsMember(groupId, peer));
+        groupId is not null ? IsMember(groupId, peer) : trust.GetLevel(peer) == TrustLevel.Trusted;
 
     /// <summary>The newest member list signed by the Host of <paramref name="groupId"/> we have (docs/07-groups.md §4.1).</summary>
     public GroupRoster? GetRoster(string groupId)

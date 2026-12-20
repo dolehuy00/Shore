@@ -173,6 +173,17 @@ public sealed partial class ChatViewModel : ObservableObject
         }
 
         IReadOnlyList<DeviceId> to = row.GroupId is { } groupId ? [.. groupChat.OthersIn(groupId)!.Select(m => m.DeviceId)] : [row.Peer];
+        // To a whole group, asked first: a wrong drop or paste reaches everyone (docs/23-group-server.md §4).
+        if (row.GroupId is not null && Confirm is { } confirm && !await confirm(
+                L.T("Gửi file cho nhóm"),
+                paths.Count == 1
+                    ? L.F("Gửi {0} cho {1} người trong {2}?", Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0])), to.Count, row.Name)
+                    : L.F("Gửi {0} file cho {1} người trong {2}?", paths.Count, to.Count, row.Name),
+                L.T("Gửi")))
+        {
+            return;
+        }
+
         if (await SendFiles!(to, row.GroupId, paths) is { } problem)
         {
             Notice = problem;
@@ -1405,12 +1416,17 @@ public sealed partial class ChatViewModel : ObservableObject
 
     public bool HasDetails => DetailsTitle is not null;
 
+    /// <summary>A line under the list: how messages reach the members (docs/23-group-server.md §4).</summary>
+    [ObservableProperty]
+    public partial string? DetailsNote { get; set; }
+
     public ObservableCollection<ChatMemberViewModel> Details { get; } = [];
 
     [RelayCommand]
     private void CloseDetails()
     {
         DetailsTitle = null;
+        DetailsNote = null;
         Details.Clear();
     }
 
@@ -1438,6 +1454,7 @@ public sealed partial class ChatViewModel : ObservableObject
         }
 
         DetailsTitle = L.F("{0} thành viên", group.Members.Count);
+        DetailsNote = L.T("Tin tới khi bạn và người gửi cùng online.");
     }
 
     /// <summary>
@@ -1481,6 +1498,7 @@ public sealed partial class ChatViewModel : ObservableObject
         }
 
         DetailsTitle = L.T("Chi tiết tin nhắn");
+        DetailsNote = null;
     }
 
     private static string DeliveryText(GroupDeliveryState state) => state switch

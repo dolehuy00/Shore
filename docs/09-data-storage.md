@@ -202,25 +202,25 @@ CREATE TABLE ChatCleared (                  -- 0010: "Xóa hội thoại"; thẻ
 CREATE TABLE ChatGroups (                   -- tên nhóm, giữ cho hội thoại cả khi nhóm không còn
   GroupId TEXT PRIMARY KEY, Name TEXT NOT NULL,
   ClearedAt INTEGER,                        -- "Xóa hội thoại": tin tới lúc này không quay lại
-  HistoryBefore INTEGER,                    -- lần kéo đầu: tin chuyển hộ từ trước đó là tin cũ, đã đọc
+  HistoryBefore INTEGER,                    -- không dùng từ G1 (2026-12-20); tới đó: lần kéo đầu, tin chuyển hộ trước đó là tin cũ
   Muted INTEGER NOT NULL DEFAULT 0          -- "Tắt thông báo"
 );
 
 CREATE TABLE ChatGroupMessages (
   GroupId TEXT NOT NULL, Id TEXT NOT NULL,
   AuthorId TEXT NOT NULL, AuthorName TEXT NOT NULL,
-  AuthorKey BLOB NOT NULL,                  -- SubjectPublicKeyInfo của tác giả, để kiểm và chuyển tiếp
+  AuthorKey BLOB NOT NULL,                  -- SubjectPublicKeyInfo của tác giả, để kiểm
   Outgoing INTEGER NOT NULL, Kind TEXT NOT NULL, Text TEXT,
   SentAt INTEGER NOT NULL, ReceivedAt INTEGER,
   State TEXT NOT NULL,                      -- tin nhận: unread|read; tin mình: theo ChatGroupDeliveries
   DurationMs INTEGER, Wave BLOB, VoicePath TEXT,
   Sig BLOB NOT NULL, RecallSig BLOB,        -- chữ ký tin và lệnh thu hồi của tác giả
-  Seq INTEGER NOT NULL,                     -- thứ tự lưu / thu hồi ở máy này, thành viên kéo theo nó
-  Deleted INTEGER NOT NULL DEFAULT 0,       -- đã xóa ở đây: chỉ còn id, để không ai đưa lại
+  Seq INTEGER NOT NULL,                     -- thứ tự lưu / sửa / thu hồi ở máy này (tới G1 thành viên kéo theo nó)
+  Deleted INTEGER NOT NULL DEFAULT 0,       -- đã xóa ở đây: chỉ còn id, để tác giả gửi lại không đưa nó về
   PRIMARY KEY (GroupId, Id)
 );
 
-CREATE TABLE ChatGroupCursors (             -- đã kéo tới Seq nào ở mỗi thành viên
+CREATE TABLE ChatGroupCursors (             -- không dùng từ G1; tới đó: đã kéo tới Seq nào ở mỗi thành viên
   GroupId TEXT NOT NULL, PeerId TEXT NOT NULL, After INTEGER NOT NULL,
   PRIMARY KEY (GroupId, PeerId)
 );

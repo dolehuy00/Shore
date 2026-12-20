@@ -718,7 +718,7 @@ public sealed class OfferService(
                 return (PeerResponse.Problem(HttpStatusCode.Forbidden, ApiErrorCodes.NotRecipient), null);
             }
 
-            // Still a contact, or still in the group the offer was sent to (removed members lose access).
+            // Still in the group the offer was sent to, contact or not (removed members lose access); else still a contact.
             if (!groups.CanExchangeFiles(caller, offer.GroupId))
             {
                 return (PeerResponse.Problem(HttpStatusCode.Forbidden, ApiErrorCodes.NotTrusted), null);

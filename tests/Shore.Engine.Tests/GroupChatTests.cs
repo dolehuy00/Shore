@@ -107,8 +107,8 @@ public sealed class GroupChatTests : IAsyncLifetime
     [Fact]
     public async Task Messages_wait_for_an_offline_member_and_arrive_in_order()
     {
-        // Nor from Mai, who would pass them on.
-        await OfflineAsync(tuan, mai);
+        // Mai still reaches him, and passes nothing on.
+        await OfflineAsync(tuan);
         string[] texts = ["một", "hai", "ba"];
         foreach (string text in texts)
         {
@@ -171,7 +171,7 @@ public sealed class GroupChatTests : IAsyncLifetime
         Assert.Null(Messages(mai).Single().Text);
         Assert.Equal(ChatMessageState.Read, Messages(mai).Single().State);
         Online(tuan);
-        // At most its note, passed on by Mai: never the words.
+        // Never the words.
         await Task.Delay(500, Ct);
         Assert.All(Messages(tuan), m => Assert.Equal((ChatKinds.Recalled, null), (m.Kind, m.Text)));
     }
@@ -208,8 +208,7 @@ public sealed class GroupChatTests : IAsyncLifetime
     [Fact]
     public async Task A_removed_member_gets_nothing_more_and_is_refused()
     {
-        // Nor from Mai, who would pass it on before she hears he is out.
-        await OfflineAsync(tuan, mai);
+        await OfflineAsync(tuan);
         GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "một", Ct);
         Assert.Equal(GroupDeliveryState.Pending, Delivery(host, sent.Id, tuan));
 
@@ -231,9 +230,6 @@ public sealed class GroupChatTests : IAsyncLifetime
             new PresencePacket { Type = PresencePacketTypes.Heartbeat, Id = tuan.Id.Value, Name = "peer", Port = tuan.ApiPort, Capabilities = [PresenceCapabilities.Chat] },
             IPAddress.Loopback,
             discoveryPort: 47470);
-        // Nor through Mai, who would pass it on.
-        await ApartAsync(mai, tuan);
-
         GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "một", Ct);
 
         await WaitUntil(() => Delivery(host, sent.Id, tuan) == GroupDeliveryState.Old && Delivery(host, sent.Id, mai) == GroupDeliveryState.Delivered);
@@ -284,27 +280,6 @@ public sealed class GroupChatTests : IAsyncLifetime
         await WaitUntil(() => Delivery(lan, sent.Id, tuan) == GroupDeliveryState.Delivered);
         Assert.Equal("Chào cả nhóm", Messages(tuan).Single().Text);
         Assert.Null(RefusedAt(lan, sent.Id, tuan));
-    }
-
-    [Fact]
-    public async Task Nothing_of_a_removed_member_is_passed_on_even_dated_before_the_removal()
-    {
-        // Mai keeps the list from before, so she takes Tuấn's messages as one on his side would.
-        await CutOffFromHostAsync(mai);
-        DateTimeOffset before = DateTimeOffset.UtcNow;
-        await host.Groups.RemoveMemberAsync(groupId, tuan.Id);
-        foreach (GroupChatMessageBody body in (GroupChatMessageBody[])[Signed(tuan, "sau khi bị loại"), Signed(tuan, "lùi giờ", before - TimeSpan.FromMinutes(1))])
-        {
-            Assert.Equal(HttpStatusCode.NoContent, (await PostAsync(tuan, mai, $"chat/groups/{groupId}/messages", body)).Status);
-        }
-
-        Assert.Equal(2, Messages(mai).Count);
-
-        // Seeing Mai again, Huy pulls from her.
-        Together(host, mai);
-        await PulledAllAsync(host, mai);
-
-        Assert.Empty(Messages(host));
     }
 
     [Fact]
@@ -437,7 +412,7 @@ public sealed class GroupChatTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task What_came_while_someone_was_out_is_marked_and_not_passed_on_even_after_they_are_back()
+    public async Task What_came_while_someone_was_out_is_marked_even_after_they_are_back()
     {
         await CutOffFromHostAsync(mai);
         await PostToMaiAsync("trước khi bị loại");
@@ -458,11 +433,6 @@ public sealed class GroupChatTests : IAsyncLifetime
         Assert.Equal(
             [("trước khi bị loại", false), ("lúc bị loại", true), ("sau khi vào lại", false)],
             Messages(mai).Select(m => (m.Text, m.OutOfGroup)));
-        // Tuấn is a member again, so his messages are passed on; not the one from his time out.
-        Dictionary<string, string?> texts = Messages(mai).ToDictionary(m => m.Id, m => m.Text);
-        Assert.Equal(
-            ((string[])["trước khi bị loại", "sau khi vào lại"]).Order(),
-            (await IndexAsync(tuan, mai)).Where(e => e.AuthorId == tuan.Id.Value).Select(e => texts.GetValueOrDefault(e.Id, e.Id)).Order());
     }
 
     [Fact]
@@ -510,7 +480,7 @@ public sealed class GroupChatTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Replies_and_mentions_reach_every_member_and_are_passed_on_as_signed()
+    public async Task Replies_and_mentions_reach_every_member()
     {
         GroupChatMessage question = await mai.GroupChat.SendTextAsync(groupId, "Ai đi họp?", Ct);
         await WaitUntil(() => Messages(tuan).Count == 1);
@@ -530,14 +500,6 @@ public sealed class GroupChatTests : IAsyncLifetime
         // The list marks the conversation of whom it names, until read.
         Assert.Equal(1, Assert.Single(await mai.GroupChat.GetConversationsAsync(Ct)).Mentioned);
         Assert.Equal(0, Assert.Single(await host.GroupChat.GetConversationsAsync(Ct)).Mentioned);
-
-        // Lan joins and gets it from the members, signature and all.
-        await using TestNode lan = await TestNode.StartAsync("Lan");
-        await JoinAsync(lan);
-        await WaitUntil(() => Messages(lan).Any(m => m.Id == answer.Id));
-        GroupChatMessage passedOn = Messages(lan).Single(m => m.Id == answer.Id);
-        Assert.Equal(question.Id, passedOn.ReplyTo);
-        Assert.Equal([mai.Id.Value], passedOn.Mentions);
     }
 
     [Fact]
@@ -588,7 +550,7 @@ public sealed class GroupChatTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_edit_reaches_every_member_and_a_new_member_gets_it_signed()
+    public async Task An_edit_reaches_every_member()
     {
         GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "họp 3 giờ", Ct, mentions: [mai.Id.Value]);
         await WaitUntil(() => Delivery(host, sent.Id, mai) == GroupDeliveryState.Delivered && Delivery(host, sent.Id, tuan) == GroupDeliveryState.Delivered);
@@ -603,52 +565,6 @@ public sealed class GroupChatTests : IAsyncLifetime
             Assert.Equal(editedAt, Messages(member).Single().EditedAt);
             Assert.Equal([mai.Id.Value], Messages(member).Single().Mentions);
         }
-
-        // Lan gets it from the members with the edit, which stands for the signature of the words before.
-        await using TestNode lan = await TestNode.StartAsync("Lan");
-        await JoinAsync(lan);
-        await WaitUntil(() => Messages(lan).Any(m => m.Id == sent.Id));
-        Assert.Equal(("họp 4 giờ", editedAt), (Messages(lan).Single().Text, Messages(lan).Single().EditedAt));
-    }
-
-    [Fact]
-    public async Task An_edit_reaches_a_member_who_got_the_message_from_someone_else()
-    {
-        Offline(tuan);
-        GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "họp 3 giờ", Ct);
-        await WaitUntil(() => Messages(mai).Count == 1);
-        await tuan.GroupChat.PullAllAsync(Ct);
-        Assert.Equal("họp 3 giờ", Messages(tuan).Single().Text);
-
-        Assert.True(await host.GroupChat.EditAsync(groupId, sent.Id, "họp 4 giờ", Ct));
-        await WaitUntil(() => Messages(mai).Single().Text == "họp 4 giờ");
-        await tuan.GroupChat.PullAllAsync(Ct);
-
-        Assert.Equal("họp 4 giờ", Messages(tuan).Single().Text);
-        Assert.NotNull(Messages(tuan).Single().EditedAt);
-    }
-
-    [Fact]
-    public async Task An_edit_changed_by_whoever_passes_it_on_is_dropped()
-    {
-        Offline(tuan);
-        GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "họp 3 giờ", Ct);
-        await WaitUntil(() => Messages(mai).Count == 1);
-        await tuan.GroupChat.PullAllAsync(Ct);
-        Assert.Equal("họp 3 giờ", Messages(tuan).Single().Text);
-        // Tuấn must not get the edit from Mai before she changes it.
-        await OfflineAsync(tuan, mai);
-        Assert.True(await host.GroupChat.EditAsync(groupId, sent.Id, "họp 4 giờ", Ct));
-        await WaitUntil(() => Messages(mai).Single().Text == "họp 4 giờ");
-        using (SqliteConnection connection = await mai.Get<SqliteDatabase>().OpenAsync(Ct))
-        {
-            await connection.ExecuteAsync("UPDATE ChatGroupMessages SET Text = 'họp 5 giờ' WHERE Id = @Id;", new { sent.Id });
-        }
-
-        Together(mai, tuan);
-        await PulledAllAsync(tuan, mai);
-
-        Assert.Equal(("họp 3 giờ", null), (Messages(tuan).Single().Text, Messages(tuan).Single().EditedAt));
     }
 
     [Fact]
@@ -736,7 +652,7 @@ public sealed class GroupChatTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_reaction_waits_for_an_offline_member_and_is_not_passed_on()
+    public async Task A_reaction_waits_for_an_offline_member()
     {
         GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "họp 3 giờ", Ct);
         await WaitUntil(() => Messages(mai).Count == 1 && Messages(tuan).Count == 1);
@@ -744,8 +660,6 @@ public sealed class GroupChatTests : IAsyncLifetime
 
         Assert.True(await host.GroupChat.ReactAsync(groupId, sent.Id, "🙏", Ct));
         await WaitUntil(() => mai.GroupChat.GetReactionsAsync(groupId, Ct).Result.Count == 1);
-        Together(mai, tuan);
-        await PulledAllAsync(tuan, mai);
         Assert.Empty(await tuan.GroupChat.GetReactionsAsync(groupId, Ct));
 
         Online(tuan);
@@ -789,26 +703,23 @@ public sealed class GroupChatTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_new_member_gets_what_the_members_said_but_not_who_left()
+    public async Task A_new_member_gets_only_what_is_sent_after_joining()
     {
         await mai.GroupChat.SendTextAsync(groupId, "Mai đây", Ct);
-        await tuan.GroupChat.SendTextAsync(groupId, "Tuấn đây", Ct);
-        await WaitUntil(() => Messages(host).Count == 2);
-        await tuan.Groups.LeaveAsync(groupId);
-        await WaitUntil(() => host.GroupStore.Get(groupId) is { Members.Count: 2 });
+        await WaitUntil(() => Messages(host).Count == 1 && Messages(tuan).Count == 1);
 
         await using TestNode lan = await TestNode.StartAsync("Lan");
-        Together(lan, host);
-        await host.Groups.InviteAsync(groupId, lan.Id, lan.Id.ShortForm, "PC", Ct);
-        await lan.Groups.AcceptInvitationAsync(lan.Groups.GetInvitations().Single(), Ct);
-        await WaitUntil(() => lan.GroupStore.Get(groupId) is { Members.Count: 3 });
-        await PulledAllAsync(lan, host);
+        await JoinAsync(lan);
+        await Task.Delay(500, Ct);
+        Assert.Empty(Messages(lan));
 
-        Assert.Equal("Mai đây", Assert.Single(Messages(lan)).Text);
+        await mai.GroupChat.SendTextAsync(groupId, "Chào Lan", Ct);
+        await WaitUntil(() => Messages(lan).Count == 1);
+        Assert.Equal("Chào Lan", Messages(lan).Single().Text);
     }
 
     [Fact]
-    public async Task A_member_passes_on_what_the_author_sent_while_another_was_away()
+    public async Task Members_do_not_pass_on_what_the_author_sent_while_another_was_away()
     {
         var received = new List<GroupChatMessage>();
         tuan.GroupChat.Received += (_, m) => received.Add(m);
@@ -820,123 +731,22 @@ public sealed class GroupChatTests : IAsyncLifetime
         tuan.Directory.Remove(mai.Id);
         tuan.Sees(mai);
 
-        await WaitUntil(() => Messages(tuan).Count == 1);
+        await Task.Delay(500, Ct);
+        Assert.Empty(Messages(tuan));
+        // Older versions asking Mai for what she holds get what any unknown route gets.
+        using (HttpResponseMessage index = await tuan.Client.SendAsync(
+            mai.Id, u => new HttpRequestMessage(HttpMethod.Get, new Uri(u, $"chat/groups/{groupId}/index?after=0")), TimeSpan.FromSeconds(10), Ct))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, index.StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(tuan, mai, $"chat/groups/{groupId}/fetch", new { ids = (string[])[sent.Id] })).Status);
+
+        Online(tuan);
+        await WaitUntil(() => Delivery(host, sent.Id, tuan) == GroupDeliveryState.Delivered);
         GroupChatMessage got = Messages(tuan).Single();
         Assert.Equal((sent.Id, host.Id, "Chiều nay họp lúc 3 giờ", ChatMessageState.Unread), (got.Id, got.Author, got.Text, got.State));
         Assert.Equal(sent.Id, Assert.Single(received).Id);
-        // Huy only knows once it reaches Tuấn itself.
-        Assert.Equal(GroupDeliveryState.Pending, Delivery(host, sent.Id, tuan));
-        Online(tuan);
-        await WaitUntil(() => Delivery(host, sent.Id, tuan) == GroupDeliveryState.Delivered);
-        Assert.Single(Messages(tuan));
-    }
-
-    [Fact]
-    public async Task A_message_changed_by_whoever_passes_it_on_is_dropped()
-    {
-        // Tuấn must not get it from Mai before she changes it.
-        await OfflineAsync(tuan, mai);
-        GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "3 giờ", Ct);
-        await WaitUntil(() => Messages(mai).Count == 1);
-        using (SqliteConnection connection = await mai.Get<SqliteDatabase>().OpenAsync(Ct))
-        {
-            await connection.ExecuteAsync("UPDATE ChatGroupMessages SET Text = '4 giờ' WHERE Id = @Id;", new { sent.Id });
-        }
-
-        // Seeing Mai again, Tuấn pulls from her.
-        Together(mai, tuan);
-        await PulledAllAsync(tuan, mai);
-
-        Assert.Empty(Messages(tuan));
-        Online(tuan);
-        await WaitUntil(() => Messages(tuan).Count == 1);
-        Assert.Equal("3 giờ", Messages(tuan).Single().Text);
-    }
-
-    [Fact]
-    public async Task Taking_back_reaches_a_member_who_got_it_from_someone_else()
-    {
-        Offline(tuan);
-        GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "nhầm nhóm", Ct);
-        await WaitUntil(() => Messages(mai).Count == 1);
-        await tuan.GroupChat.PullAllAsync(Ct);
-        Assert.Equal("nhầm nhóm", Messages(tuan).Single().Text);
-
-        await host.GroupChat.RecallAsync(groupId, [sent.Id], Ct);
-        await WaitUntil(() => Messages(mai).Single().Kind == ChatKinds.Recalled);
-        await tuan.GroupChat.PullAllAsync(Ct);
-
-        GroupChatMessage got = Messages(tuan).Single();
-        Assert.Equal((ChatKinds.Recalled, null, ChatMessageState.Read), (got.Kind, got.Text, got.State));
-    }
-
-    [Fact]
-    public async Task A_message_taken_back_before_a_member_saw_it_never_shows_there()
-    {
-        Offline(tuan);
-        GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "nhầm nhóm", Ct);
-        await WaitUntil(() => Messages(mai).Count == 1);
-        await host.GroupChat.RecallAsync(groupId, [sent.Id], Ct);
-        await WaitUntil(() => Messages(mai).Single().Kind == ChatKinds.Recalled);
-
-        await tuan.GroupChat.PullAllAsync(Ct);
-
-        GroupChatMessage got = Messages(tuan).Single();
-        Assert.Equal((sent.Id, ChatKinds.Recalled, null, sent.SentAt), (got.Id, got.Kind, got.Text, got.SentAt));
-    }
-
-    [Fact]
-    public async Task What_was_deleted_here_does_not_come_back()
-    {
-        GroupChatMessage sent = await host.GroupChat.SendTextAsync(groupId, "một", Ct);
-        await WaitUntil(() => Messages(mai).Count == 1 && Messages(tuan).Count == 1);
-
-        await mai.GroupChat.DeleteAsync(groupId, [sent.Id], Ct);
-        await mai.GroupChat.PullAllAsync(Ct);
-
-        Assert.Empty(Messages(mai));
-        await mai.GroupChat.DeleteConversationAsync(groupId, Ct);
-        await mai.GroupChat.PullAllAsync(Ct);
-        Assert.Empty(Messages(mai));
-    }
-
-    [Fact]
-    public async Task Pulling_again_asks_only_for_what_is_new()
-    {
-        Offline(tuan);
-        await host.GroupChat.SendTextAsync(groupId, "một", Ct);
-        await WaitUntil(() => Messages(mai).Count == 1);
-
-        await tuan.GroupChat.PullAllAsync(Ct);
-
-        long newest = Query<long>(mai, "SELECT MAX(Seq) FROM ChatGroupMessages WHERE GroupId = @groupId;", new { groupId });
-        Assert.Equal(newest, Query<long>(tuan, "SELECT After FROM ChatGroupCursors WHERE GroupId = @groupId AND PeerId = @mai;", new { groupId, mai = mai.Id.Value }));
-    }
-
-    [Fact]
-    public async Task A_new_member_gets_the_last_thirty_days_already_read()
-    {
-        Group other = await host.Groups.CreateAsync("Kế toán", Ct);
-        await host.Groups.InviteAsync(other.Id, mai.Id, mai.Id.ShortForm, "PC", Ct);
-        await mai.Groups.AcceptInvitationAsync(mai.Groups.GetInvitations().Single(), Ct);
-        await WaitUntil(() => mai.GroupStore.Get(other.Id) is { Members.Count: 2 } && host.GroupStore.Get(other.Id) is { Members.Count: 2 });
-        // Too old to pass on, and recent.
-        Assert.Equal(HttpStatusCode.NoContent, (await PostAsync(
-            host, mai, $"chat/groups/{other.Id}/messages", Signed(host, "cũ", DateTimeOffset.UtcNow - TimeSpan.FromDays(31), other.Id))).Status);
-        await host.GroupChat.SendTextAsync(other.Id, "mới", Ct);
-        await WaitUntil(() => Messages(mai, other.Id).Count == 2);
-        var received = new List<GroupChatMessage>();
-        tuan.GroupChat.Received += (_, m) => received.Add(m);
-
-        await host.Groups.InviteAsync(other.Id, tuan.Id, tuan.Id.ShortForm, "PC", Ct);
-        await tuan.Groups.AcceptInvitationAsync(tuan.Groups.GetInvitations().Single(), Ct);
-
-        await WaitUntil(() => Messages(tuan, other.Id).Count == 1);
-        await tuan.GroupChat.PullAllAsync(Ct);
-        GroupChatMessage got = Messages(tuan, other.Id).Single();
-        Assert.Equal(("mới", ChatMessageState.Read), (got.Text, got.State));
-        Assert.Empty(received);
-        Assert.Equal(0, Assert.Single(await tuan.GroupChat.GetConversationsAsync(Ct)).Unread);
     }
 
     [Fact]
@@ -971,6 +781,22 @@ public sealed class GroupChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_member_removed_from_the_group_cannot_download_its_files_even_as_a_contact()
+    {
+        await host.ConnectAsync(tuan);
+        string source = Path.Combine(host.WorkDirectory, "báo cáo.txt");
+        await File.WriteAllTextAsync(source, "số liệu", Ct);
+        string offerId = await host.Offers.CreateAsync(OfferService.Prepare([source]), [mai.Id, tuan.Id], null, snapshotLocked: false, groupId, Ct);
+        await WaitUntil(() => tuan.Inbox.GetOffers().Any(o => o.OfferId == offerId));
+        string fileId = tuan.Inbox.GetOffers().Single(o => o.OfferId == offerId).Files.Single().FileId;
+        Assert.Equal(HttpStatusCode.OK, await DownloadStatusAsync(tuan, host, offerId, fileId));
+
+        await host.Groups.RemoveMemberAsync(groupId, tuan.Id);
+
+        Assert.Equal(HttpStatusCode.Forbidden, await DownloadStatusAsync(tuan, host, offerId, fileId));
+    }
+
+    [Fact]
     public async Task Pictures_sent_to_the_group_show_small_copies_to_members_who_are_not_contacts()
     {
         string source = Path.Combine(host.WorkDirectory, "ảnh nhóm.jpg");
@@ -1002,7 +828,7 @@ public sealed class GroupChatTests : IAsyncLifetime
     private void Offline(TestNode member) => Apart(host, member);
 
     /// <summary>
-    /// <see cref="Offline"/>, and out of reach of <paramref name="relays"/> too (members who would pass messages on). A
+    /// <see cref="Offline"/>, and out of reach of <paramref name="relays"/> too. A
     /// request still on its way from setting up can note an address again as it ends, so once those are done the
     /// addresses are forgotten once more: the member is really out of reach, however busy the machine.
     /// </summary>
@@ -1053,8 +879,8 @@ public sealed class GroupChatTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Lan joins, but Tuấn's list stays behind (<see cref="CutOffFromHostAsync"/>). Mai, who would pass Lan's message
-    /// on, is out of his reach too. Returns his list as it would be once he catches up.
+    /// Lan joins, but Tuấn's list stays behind (<see cref="CutOffFromHostAsync"/>). Mai is out of his reach too, so
+    /// none of her answers catch him up. Returns his list as it would be once he catches up.
     /// </summary>
     private async Task<Group> BehindOnAsync(TestNode lan)
     {
@@ -1097,14 +923,6 @@ public sealed class GroupChatTests : IAsyncLifetime
         Offline(member);
         await host.Groups.RenameAsync(groupId, host.GroupStore.Get(groupId)!.Name + "+");
         await WaitUntil(() => member.Groups.IsHostReachable(groupId) == false);
-    }
-
-    /// <summary>Waits until <paramref name="puller"/> has gone through all <paramref name="from"/> holds of the group.</summary>
-    private async Task PulledAllAsync(TestNode puller, TestNode from)
-    {
-        long newest = Query<long>(from, "SELECT MAX(Seq) FROM ChatGroupMessages WHERE GroupId = @groupId;", new { groupId });
-        await WaitUntil(() => Query<long?>(
-            puller, "SELECT After FROM ChatGroupCursors WHERE GroupId = @groupId AND PeerId = @from;", new { groupId, from = from.Id.Value }) == newest);
     }
 
     /// <summary>When <paramref name="peer"/> first answered "not a member" to <paramref name="author"/>'s message.</summary>
@@ -1163,13 +981,11 @@ public sealed class GroupChatTests : IAsyncLifetime
         return recorder.Finish();
     }
 
-    /// <summary>What <paramref name="to"/> offers <paramref name="from"/> to pull, from the start.</summary>
-    private async Task<IReadOnlyList<GroupChatIndexEntry>> IndexAsync(TestNode from, TestNode to)
+    private static async Task<HttpStatusCode> DownloadStatusAsync(TestNode recipient, TestNode sender, string offerId, string fileId)
     {
-        using HttpResponseMessage response = await from.Client.SendAsync(
-            to.Id, u => new HttpRequestMessage(HttpMethod.Get, new Uri(u, $"chat/groups/{groupId}/index?after=0")), TimeSpan.FromSeconds(10), Ct);
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<GroupChatIndexResponse>(Ct))!.Entries;
+        using HttpResponseMessage response = await recipient.Client.SendAsync(
+            sender.Id, u => new HttpRequestMessage(HttpMethod.Get, new Uri(u, $"offers/{offerId}/files/{fileId}")), TimeSpan.FromSeconds(10), Ct);
+        return response.StatusCode;
     }
 
     private static async Task<(HttpStatusCode Status, string Body)> PostAsync<T>(TestNode from, TestNode to, string path, T body)

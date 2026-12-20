@@ -41,12 +41,12 @@ public sealed partial class GroupChatService
             return PeerResponse.Problem(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest);
         }
 
-        await StoreReceivedAsync(groupId, body, caller, relayed: false);
+        await StoreReceivedAsync(groupId, body, caller);
         return PeerResponse.Empty(HttpStatusCode.NoContent);
     }
 
     /// <summary>
-    /// A well-formed message for this group signed by <paramref name="author"/>, whoever it came <paramref name="from"/>.
+    /// A well-formed message for this group signed by <paramref name="author"/>, that came <paramref name="from"/> them.
     /// Checked exactly as it came, kinds from newer versions included: what is checked is what the author signed.
     /// </summary>
     private bool IsValid(string groupId, GroupChatMessageBody body, DeviceId author, DeviceId from)
@@ -80,11 +80,9 @@ public sealed partial class GroupChatService
     }
 
     /// <summary>
-    /// Stores a checked message, sent by its author or passed on by a member (<paramref name="relayed"/>), unless here
-    /// already. One passed on from before we first pulled the group is history: read, and not announced. One from before
-    /// "Xóa hội thoại" only leaves its id.
+    /// Stores a checked message from its author, unless here already. One from before "Xóa hội thoại" only leaves its id.
     /// </summary>
-    private async Task StoreReceivedAsync(string groupId, GroupChatMessageBody body, DeviceId author, bool relayed)
+    private async Task StoreReceivedAsync(string groupId, GroupChatMessageBody body, DeviceId author)
     {
         string id = Guid.ParseExact(body.Id, "N").ToString("N");
         long sentAt = body.SentAt.ToUnixTimeMilliseconds();
@@ -94,7 +92,7 @@ public sealed partial class GroupChatService
         if (await connection.ExecuteScalarAsync<long>(
                 "SELECT COUNT(*) FROM ChatGroupMessages WHERE GroupId = @groupId AND Id = @id;", new { groupId, id }) > 0)
         {
-            // Here already: passed on again because its words changed since.
+            // Here already: sent again with words changed since.
             if (body.EditSig is not null && await ApplyEditAsync(connection, groupId, id, author, body.Text!, body.EditedAt!.Value, body.EditSig))
             {
                 Changed?.Invoke(this, groupId);
@@ -103,10 +101,9 @@ public sealed partial class GroupChatService
             return;
         }
 
-        var group = (await connection.QueryAsync<(long? ClearedAt, long? HistoryBefore)>(
-            "SELECT ClearedAt, HistoryBefore FROM ChatGroups WHERE GroupId = @groupId;", new { groupId })).FirstOrDefault();
-        bool cleared = sentAt <= (group.ClearedAt ?? long.MinValue);
-        bool history = relayed && sentAt < (group.HistoryBefore ?? long.MinValue);
+        long? clearedAt = await connection.ExecuteScalarAsync<long?>(
+            "SELECT ClearedAt FROM ChatGroups WHERE GroupId = @groupId;", new { groupId });
+        bool cleared = sentAt <= (clearedAt ?? long.MinValue);
         string? path = null;
         if (voice && !cleared)
         {
@@ -120,9 +117,9 @@ public sealed partial class GroupChatService
         string name = body.AuthorName is { Length: > 0 } n ? n.Length > PresenceCodec.MaxNameLength ? n[..PresenceCodec.MaxNameLength] : n : author.ShortForm;
         var message = new GroupChatMessage(
             groupId, id, author, name, false, body.Kind, cleared ? null : body.Text, body.SentAt,
-            cleared || history ? ChatMessageState.Read : ChatMessageState.Unread, cleared ? 0 : body.DurationMs ?? 0, cleared ? null : body.Wave, path,
+            cleared ? ChatMessageState.Read : ChatMessageState.Unread, cleared ? 0 : body.DurationMs ?? 0, cleared ? null : body.Wave, path,
             ReplyTo: body.ReplyTo, Mentions: body.Mentions, EditedAt: body.EditSig is null ? null : body.EditedAt);
-        // As it came (duration and waveform of any kind): a member pulling it from here checks the same signature.
+        // As it came (duration and waveform of any kind), with the signature it was checked by.
         int added = await connection.ExecuteAsync(
             $"""
             INSERT INTO ChatGroups (GroupId, Name) VALUES (@groupId, @groupName) ON CONFLICT (GroupId) DO UPDATE SET Name = excluded.Name;
@@ -150,10 +147,7 @@ public sealed partial class GroupChatService
 
         usage.AddMessage(author, sent: false);
         Changed?.Invoke(this, groupId);
-        if (!history)
-        {
-            Received?.Invoke(this, message);
-        }
+        Received?.Invoke(this, message);
     }
 
     internal async Task<PeerResponse> HandleEditAsync(DeviceId caller, string groupId, GroupChatEditBody body)
@@ -191,8 +185,8 @@ public sealed partial class GroupChatService
 
     /// <summary>
     /// New words for a message here by its author's edit, signed with the key the message came with; false when it is not
-    /// here as a text message, the edit is not the author's, or not newer than the one here. Moves up in Seq, so members
-    /// pulling learn. The window is the author's to keep: clocks differ.
+    /// here as a text message, the edit is not the author's, or not newer than the one here. Moves up in Seq. The window
+    /// is the author's to keep: clocks differ.
     /// </summary>
     private static async Task<bool> ApplyEditAsync(
         SqliteConnection connection, string groupId, string id, DeviceId author, string text, DateTimeOffset editedAt, byte[] sig)
@@ -214,7 +208,7 @@ public sealed partial class GroupChatService
         return true;
     }
 
-    /// <summary>A member's reaction to a message here: only from the member themself, as reactions are not passed on.</summary>
+    /// <summary>A member's reaction to a message here: only from the member themself.</summary>
     internal async Task<PeerResponse> HandleReactionAsync(DeviceId caller, string groupId, ChatReactionBody body)
     {
         if (Refusal(caller, groupId) is { } refusal)
@@ -329,7 +323,7 @@ public sealed partial class GroupChatService
 
     /// <summary>
     /// Takes back a message here by its author's recall, signed with the key the message came with; false when it is not
-    /// here, already taken back or deleted, or the recall is not the author's. Moves up in Seq, so members pulling learn.
+    /// here, already taken back or deleted, or the recall is not the author's. Moves up in Seq.
     /// </summary>
     private static async Task<bool> ApplyRecallAsync(SqliteConnection connection, string groupId, string id, DeviceId author, byte[] sig, List<string?> files)
     {

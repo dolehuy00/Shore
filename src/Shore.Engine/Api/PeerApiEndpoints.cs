@@ -124,8 +124,8 @@ public static class PeerApiEndpoints
             return NoContent();
         });
 
-        // Sender side: recipients pull the data. Each handler also checks the caller is a recipient
-        // and still a contact or member of the offer's group.
+        // Sender side: recipients pull the data. Each handler also checks the caller is a recipient and, for an offer of
+        // a group, still a member of it; for any other, still a contact.
         api.Map("GET", "/offers/{offerId}/files/{fileId}", RequiredAccess.TrustedOrGroupMember, request =>
             offers.ServeFile(request.Caller, request.Route("offerId"), request.Route("fileId")));
 
@@ -291,15 +291,6 @@ public static class PeerApiEndpoints
         api.Map("POST", "/chat/groups/{groupId}/reactions", RequiredAccess.AnyPeer, async request =>
             await request.ReadJsonAsync<ChatReactionBody>() is { } body
                 ? await groupChat.HandleReactionAsync(request.Caller, request.Route("groupId"), body)
-                : Invalid());
-
-        // Members pull what they lack from each other (docs/16-group-chat.md §3.6).
-        api.Map("GET", "/chat/groups/{groupId}/index", RequiredAccess.AnyPeer, async request =>
-            await groupChat.HandleIndexAsync(request.Caller, request.Route("groupId"), Math.Max(request.QueryInt64("after") ?? 0, 0)));
-
-        api.Map("POST", "/chat/groups/{groupId}/fetch", RequiredAccess.AnyPeer, async request =>
-            await request.ReadJsonAsync<GroupChatFetchBody>() is { } body
-                ? await groupChat.HandleFetchAsync(request.Caller, request.Route("groupId"), body)
                 : Invalid());
 
         return api;

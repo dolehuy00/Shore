@@ -1,6 +1,6 @@
 # 23 — Máy chủ nhóm, và nhóm P2P không chuyển hộ (G1–G7)
 
-> Trạng thái: **Kế hoạch** (2026-12-20), chưa code. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
+> Trạng thái: **G1 xong** (2026-12-20); máy chủ (G2–G7) là **kế hoạch**, chưa code. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
 
 ## Có nên dựng máy chủ nhóm?
 
@@ -48,7 +48,7 @@ Chat nhóm gửi thẳng từ tác giả tới từng thành viên, ai lỡ thì
 6. Người bị loại mà vẫn là liên hệ thì vẫn tải được file nhóm cũ (`CanExchangeFiles` = `Trusted || IsMember`).
 7. 📎 trong hội thoại nhóm gửi ngay cho cả nhóm, không hỏi lại (sự cố khi thử, 2026-12-20).
 
-Mục 6 và 7 sửa riêng, không cần máy chủ (§6 G1).
+Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 
 ## 3. Hai loại nhóm
 
@@ -68,12 +68,12 @@ Mục 6 và 7 sửa riêng, không cần máy chủ (§6 G1).
 
 ## 4. Nhóm P2P: bỏ chuyển hộ (G1)
 
-- **Bỏ** `GET /chat/groups/{id}/index`, `POST /chat/groups/{id}/fetch` (trả `404` như route lạ) và `PullAllAsync` / `PullFromAsync`, con trỏ kéo, `HistoryBefore` (`GroupChatService.PassingOn.cs`).
+- **Bỏ** `GET /chat/groups/{id}/index`, `POST /chat/groups/{id}/fetch` (trả `403 not_trusted` như mọi route lạ) và `PullAllAsync` / `PullFromAsync`, con trỏ kéo, `HistoryBefore` (`GroupChatService.PassingOn.cs`).
 - **Giữ** hàng đợi theo từng người nhận phía tác giả ([16 §3.1](16-group-chat.md)): tin chờ tới khi người đó online, không giới hạn thời gian, như nay. Đây là đường đi thẳng, máy nhận tự kiểm thành viên, nên không mở thêm lỗ nào.
 - **Giữ** chữ ký tác giả trên tin: tốn ít, bản cũ vẫn kiểm được, và máy chủ cần đúng cơ chế đó (§5.3). Lệnh thu hồi chỉ còn đi thẳng.
 - **Giữ** đánh dấu "Gửi lúc người này không còn trong nhóm" cho tin gửi thẳng lọt vào lúc danh sách chưa cập nhật ([ADR-016](decisions.md)): lỗ này nằm ở đường gửi thẳng, bỏ chuyển hộ không vá được. Nhóm cần kín hẳn thì "Chỉ nhắn khi Host online" hoặc nhóm có máy chủ.
-- Giao diện: dòng trong ⋮ › Thành viên của nhóm P2P: "Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm có máy chủ."
-- Bản cũ: bản cũ kéo từ bản mới thì nhận `404`, bỏ qua như không gọi được ("thôi người đó tới lần sau"); bản mới không kéo từ bản cũ. Không cần cap mới.
+- Giao diện: dòng trong ⋮ › Thành viên của nhóm P2P: "Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm có máy chủ." Vế sau chỉ thêm khi có máy chủ (G3); G1 chỉ có vế đầu.
+- Bản cũ: bản cũ kéo từ bản mới thì nhận `403`, bỏ qua như không gọi được ("thôi người đó tới lần sau"); bản mới không kéo từ bản cũ. Không cần cap mới.
 - Kèm theo, không cần máy chủ:
   - Quyền tải file của offer có `groupId`: chỉ thành viên của nhóm đó, bỏ nhánh `Trusted` (mục 6 ở §2). Offer không có `groupId` giữ như cũ.
   - 📎 / kéo thả / Ctrl+V trong hội thoại nhóm hỏi lại trước khi gửi: "Gửi *tên file* cho *n* người trong *nhóm*?" (mục 7 ở §2).
@@ -130,7 +130,7 @@ Nhóm P2P giữ là P2P. Muốn lên máy chủ thì tạo nhóm mới trên má
 
 | Bước | Nội dung | Phụ thuộc |
 |---|---|---|
-| **G1** | Nhóm P2P: bỏ chuyển hộ (§4), quyền tải file nhóm chỉ theo thành viên, hỏi lại trước khi gửi file vào nhóm. Sửa [16](16-group-chat.md) và [ADR-016](decisions.md) | Không |
+| **G1** ✅ (2026-12-20) | Nhóm P2P: bỏ chuyển hộ (§4), quyền tải file nhóm chỉ theo thành viên, hỏi lại trước khi gửi file vào nhóm. Sửa [16](16-group-chat.md) và [ADR-016](decisions.md) | Không |
 | **G2** | `Shore.Server`: chạy Engine không giao diện, Windows Service; GPO `GroupServerAddresses`, cap `group-server`; Chẩn đoán hiện trạng thái máy chủ | Không |
 | **G3** | Nhóm có máy chủ: tạo, lệnh chủ nhóm ký, danh sách do máy chủ ký, long-poll; giao diện PC và điện thoại | G2 |
 | **G4** | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
