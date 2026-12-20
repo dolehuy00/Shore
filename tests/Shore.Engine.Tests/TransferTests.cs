@@ -460,7 +460,8 @@ public sealed class TransferTests : IAsyncLifetime
 
         Assert.True(a.Offers.GetOffers().Single().Recalled);
         await WaitUntil(() => b.Inbox.Get(key) is { Recalled: true });
-        Assert.All(downloaded, path => Assert.False(File.Exists(path)));
+        // Marked recalled before its files go (so no small copy comes back in between): they leave a moment later.
+        await WaitUntil(() => downloaded.All(path => !File.Exists(path)));
     }
 
     [Fact]
@@ -544,7 +545,8 @@ public sealed class TransferTests : IAsyncLifetime
 
         await WaitUntil(() => c.Inbox.Get(key) is { Recalled: true });
         Assert.Null(c.Inbox.Get(key)!.Files.Single().PreviewPath);
-        Assert.False(File.Exists(file.PreviewPath));
+        // The small copy goes a moment after the offer is marked recalled.
+        await WaitUntil(() => !File.Exists(file.PreviewPath));
     }
 
     [Fact]
