@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shore.Android.Platform;
+using Shore.Core.Identity;
 using Shore.Core.Localization;
 using Shore.Core.Platform;
 using Shore.Core.Settings;
@@ -72,6 +73,7 @@ public sealed partial class SettingsTabViewModel : ObservableObject
         Theme = ThemeChoice.Of(settings.User.Theme);
         AlwaysReceive = BackgroundTransfers.AlwaysReceive;
         directory.Changed += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(NetworkText)));
+        groups.Changed += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(NetworkText)));
     }
 
     [ObservableProperty]
@@ -234,9 +236,16 @@ public sealed partial class SettingsTabViewModel : ObservableObject
                 ? L.T("\nChưa thấy máy nào. Nếu máy tính đã mở Shore cùng Wi-Fi mà vẫn không thấy, Wi-Fi có thể đang cách ly các thiết bị (mạng khách, mạng công ty): thử thêm máy bằng địa chỉ (nút + ở tab Xóm), hoặc dùng điểm phát Wi-Fi của điện thoại.")
                 : "";
             // Group servers heard on the network (docs/23-group-server.md §5.1); phones get no policies.
-            string[] servers = [.. directory.Snapshot().Where(p => p is { IsGroupServer: true, State: PeerState.Online }).Select(p => p.DisplayName)];
+            // Heard is not reached: those our groups are on tell whether they answer.
+            DeviceId[] away = [.. groups.GetAll().Where(g => g is { IsOnServer: true, Role: GroupRole.Member } && !groups.CanChat(g.Id)).Select(g => g.HostId).Distinct()];
+            string[] servers =
+            [
+                .. directory.Snapshot().Where(p => p is { IsGroupServer: true, State: PeerState.Online } && !away.Contains(p.DeviceId)).Select(p => p.DisplayName),
+                .. away.Select(id => L.F("{0} (không kết nối được)", main.NameOf(id))),
+            ];
             return L.F("Địa chỉ của điện thoại: {0}\nCổng HTTPS: {1}\nĐang thấy trực tiếp: {2} máy{3}", addresses, api.Port, heard, hint)
-                + L.F("\nMáy chủ nhóm: {0}", servers.Length > 0 ? string.Join(", ", servers) : L.T("chưa thấy"));
+                + L.F("\nMáy chủ nhóm: {0}", servers.Length > 0 ? string.Join(", ", servers) : L.T("chưa thấy"))
+                + (away.Length > 0 ? "\n" + GroupServers.FirewallHint : "");
         }
     }
 

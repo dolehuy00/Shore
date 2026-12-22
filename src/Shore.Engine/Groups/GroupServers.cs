@@ -23,7 +23,13 @@ public sealed record GroupServerStatus(string Address, string? Name, DeviceId? I
 /// </summary>
 public sealed class GroupServers(SettingsService settings, PeerDirectory directory, PeerClient client, ILogger<GroupServers> logger)
 {
-    /// <summary>Asks each server IT set who it is, and adds those heard announcing themselves.</summary>
+    /// <summary>
+    /// What to check when a server does not answer: from here, one that is off and one behind a firewall look the same.
+    /// </summary>
+    public static string FirewallHint =>
+        L.T("Nếu máy chủ vẫn đang chạy, có thể tường lửa đang chặn: Windows chặn kết nối tới khi mạng trên máy đó để là Public.");
+
+    /// <summary>Asks each server who it is: those IT set, then those heard announcing themselves.</summary>
     public async Task<IReadOnlyList<GroupServerStatus>> CheckAsync(CancellationToken cancellationToken)
     {
         var found = new List<GroupServerStatus>();
@@ -36,8 +42,20 @@ public sealed class GroupServers(SettingsService settings, PeerDirectory directo
         {
             if (!found.Exists(f => f.Id == peer.DeviceId))
             {
-                found.Add(new GroupServerStatus(
-                    $"{peer.Address}:{peer.ApiPort}", peer.DisplayName, peer.DeviceId, peer.AppVersion, null, new IPEndPoint(peer.Address, peer.ApiPort)));
+                var endpoint = new IPEndPoint(peer.Address, peer.ApiPort);
+                string? error = null;
+                try
+                {
+                    await client.HelloAsync(endpoint, cancellationToken);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or PeerApiException)
+                {
+                    // Its announcements get out through a firewall that lets nobody in.
+                    logger.LogDebug(ex, "Group server {Server} heard at {Endpoint} did not answer", peer.DeviceId, endpoint);
+                    error = $"{L.T("Thấy máy chủ trên mạng nhưng không kết nối được.")} {FirewallHint}";
+                }
+
+                found.Add(new GroupServerStatus(endpoint.ToString(), peer.DisplayName, peer.DeviceId, peer.AppVersion, error, endpoint));
             }
         }
 
@@ -82,6 +100,6 @@ public sealed class GroupServers(SettingsService settings, PeerDirectory directo
             }
         }
 
-        return notServer ?? new GroupServerStatus(address, null, null, null, L.T("Không kết nối được"));
+        return notServer ?? new GroupServerStatus(address, null, null, null, $"{L.T("Không kết nối được.")} {FirewallHint}");
     }
 }

@@ -147,7 +147,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 
 ### 5.5 Máy chủ tắt
 
-- Nhóm có máy chủ **chỉ đọc**: ô soạn khóa ("Máy chủ nhóm đang offline"), như "Chỉ nhắn khi Host online" bây giờ. Không quay về P2P.
+- Nhóm có máy chủ **chỉ đọc**: ô soạn khóa ("Không kết nối được máy chủ nhóm…", kèm gợi ý xem mạng trên máy chủ có đang là Public không), như "Chỉ nhắn khi Host online" bây giờ. Không quay về P2P.
 - Về online thì mọi máy lấy phần thiếu theo `seq`, không mất gì. Tin đã soạn trước lúc máy chủ tắt nằm "Chờ gửi" rồi tự đi.
 
 ### 5.6 Bảo mật
@@ -251,6 +251,6 @@ Tốc độ với file 500 MiB (trừ chỗ ghi khác), máy chủ bản Release
 
 Trên Wi-Fi nhà lúc nghẽn, TCP thô chỉ 0,7–4,7 MB/s và Shore tải tới 5,5 MB/s. OPPO dùng gần hết đường cáp ở cả hai chiều. Chiều xuống Nubia chậm hơn đường truyền ở cả cáp lẫn Wi-Fi: có vẻ do riêng máy này (giải mã, băm, ghi; bản Debug), chưa đo với bản Release.
 
-Lưu ý khi triển khai: MSI chỉ mở firewall cho mạng Domain và Private. Windows xếp mạng là Public thì các máy khác không gọi được máy chủ và sẽ báo "Máy chủ nhóm đang offline", dù service vẫn chạy.
+Lưu ý khi triển khai: MSI chỉ mở firewall cho mạng Domain và Private. Windows xếp mạng là Public thì các máy khác không gọi được máy chủ, dù service vẫn chạy. Từ 2026-12-22 app nhắc chuyện này: ở phòng chat của nhóm, trong Chẩn đoán mạng trên PC (gọi thử cả máy chủ chỉ mới nghe thấy, trước đó ghi là ổn) và ở phần mạng trong Cài đặt trên điện thoại.
 
 **Chưa thử**: điện thoại offline qua đêm; dây 1 Gbps; service tự chạy lại khi lỗi và sau khi khởi động lại Windows.

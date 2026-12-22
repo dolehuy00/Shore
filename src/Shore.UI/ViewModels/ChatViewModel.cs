@@ -2028,7 +2028,7 @@ public sealed partial class ChatViewModel : ObservableObject
             CanWrite = others is { Count: > 0 } && !hostAway;
             Notice = others is null ? L.T("Bạn không còn trong nhóm này.")
                 : others.Count == 0 ? L.T("Nhóm chưa có ai khác để nhắn.")
-                : hostAway && onServer ? L.T("Máy chủ nhóm đang offline: chỉ đọc được. Tin và file chưa gửi sẽ đi khi máy chủ online lại.")
+                : hostAway && onServer ? $"{L.T("Không kết nối được máy chủ nhóm: chỉ đọc được. Tin và file chưa gửi sẽ đi khi kết nối lại.")} {GroupServers.FirewallHint}"
                 : hostAway ? L.T("Host đang offline: nhóm này chỉ nhắn được khi Host online.")
                 : missing.GroupId == open ? missing.Text : null;
             return;

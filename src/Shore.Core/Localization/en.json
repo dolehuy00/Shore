@@ -826,7 +826,11 @@
   "bạn không còn trong nhóm": "you are no longer in the group",
   "máy chủ nhóm không nhận": "the group server did not take it",
   "Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm trên máy chủ nhóm.": "Messages arrive while you and the sender are both online. To miss none, use a group on a group server.",
-  "Máy chủ nhóm đang offline: chỉ đọc được. Tin và file chưa gửi sẽ đi khi máy chủ online lại.": "The group server is offline: read only. Unsent messages and files go when it is back online.",
+  "Không kết nối được máy chủ nhóm: chỉ đọc được. Tin và file chưa gửi sẽ đi khi kết nối lại.": "Couldn't connect to the group server: read only. Unsent messages and files go once it is reached again.",
+  "Nếu máy chủ vẫn đang chạy, có thể tường lửa đang chặn: Windows chặn kết nối tới khi mạng trên máy đó để là Public.": "If the server is running, a firewall may be in the way: Windows blocks incoming connections while the network on that computer is set to Public.",
+  "Thấy máy chủ trên mạng nhưng không kết nối được.": "The server is heard on the network but can't be reached.",
+  "Không kết nối được.": "Couldn't connect.",
+  "{0} (không kết nối được)": "{0} (can't be reached)",
   "Máy chủ nhóm offline: file gửi cả nhóm chờ máy chủ online lại, chưa nhắn tin và vào/ra thành viên được.": "Group server offline: files for the whole group wait until it is back; no writing messages, joining or leaving until then.",
   "Thiếu {0} tin của {1}: máy chủ nhóm không giao đủ.": "{0} message(s) of {1} missing: the group server did not deliver them all.",
   "Người mới chỉ thấy tin từ lúc vào nhóm (bỏ chọn: thấy cả tin cũ còn trên máy chủ)": "New members only see messages from when they join (unticked: also older ones still on the server)"

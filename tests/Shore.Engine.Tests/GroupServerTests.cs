@@ -62,6 +62,13 @@ public sealed class GroupServerTests
 
         Assert.Equal(4, found.Count);
         Assert.Equal((heard.Id, "Máy chủ 2", null), (found[3].Id, found[3].Name, found[3].Error));
+
+        // Heard, but nobody gets through to it, as with a firewall in the way.
+        app.Directory.Observe(Packet(heard) with { Port = FreePort.Tcp() }, IPAddress.Loopback);
+        found = await app.Get<GroupServers>().CheckAsync(Ct);
+
+        Assert.Equal(heard.Id, found[3].Id);
+        Assert.Contains("Public", found[3].Error);
     }
 
     // ───────────── G3: groups on the server (docs/23-group-server.md §5.2) ─────────────
