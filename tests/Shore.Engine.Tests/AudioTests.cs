@@ -1,6 +1,8 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Shore.Core.Audio;
 using Shore.Core.Discovery;
@@ -270,6 +272,50 @@ public sealed class AudioTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Turning_playing_off_while_answering_a_listener_ends_quietly()
+    {
+        await pc.ConnectAsync(phone);
+        for (int round = 0; round < 10; round++)
+        {
+            speakers.IsSilent = false;
+            pc.Audio.SetPlaying(true);
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            socket.ReceiveTimeout = 5000;
+            byte[] key = AudioCipher.NewKey();
+            var body = new AudioListenBody(Guid.NewGuid().ToString("N"), Convert.ToBase64String(key), ((IPEndPoint)socket.LocalEndPoint!).Port);
+            using HttpResponseMessage response = await phone.Client.SendAsync(
+                pc.Id, b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, "audio/listeners")) { Content = JsonContent.Create(body) },
+                TimeSpan.FromSeconds(5), Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            byte[] packet = new byte[2048];
+            EndPoint source = new IPEndPoint(IPAddress.Any, 0);
+            socket.ReceiveFrom(packet, ref source);
+            uint sequence = BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(1));
+
+            // Asked for the same packet over and over, the source is nearly always sending when it stops.
+            using var asking = new CancellationTokenSource();
+            Task flood = Task.Run(() =>
+            {
+                using var cipher = new AudioCipher(key);
+                uint[] again = [.. Enumerable.Repeat(sequence, AudioCipher.MaxResendSequences)];
+                byte[] request = new byte[AudioCipher.MaxResendSize];
+                for (uint n = 0; !asking.IsCancellationRequested; n++)
+                {
+                    socket.SendTo(request.AsSpan(0, cipher.SealResendRequest(request, n, again)), SocketFlags.None, source);
+                }
+            }, Ct);
+            // Stopping a silent capture takes no time, which leaves the source no time to finish its answer.
+            speakers.IsSilent = true;
+            await Task.Delay(100, Ct);
+            // It waits for its receive thread, which an exception there would have ended the app with.
+            await Task.Run(() => pc.Audio.SetPlaying(false), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            await asking.CancelAsync();
+            await flood;
+        }
+    }
+
+    [Fact]
     public async Task Nobody_can_listen_while_playing_is_off()
     {
         await pc.ConnectAsync(phone);
@@ -415,13 +461,19 @@ public sealed class AudioTests : IAsyncLifetime
     private sealed class FakeCapture : IAudioCapture
     {
         private volatile bool running;
+        private volatile bool silent;
+        private Thread? thread;
 
         public bool IsRunning => running;
 
+        /// <summary>No frames come, and stopping does not wait for the last one.</summary>
+        public bool IsSilent { get => silent; set => silent = value; }
+
         public IDisposable Start(AudioFrameHandler onFrame)
         {
+            thread?.Join();
             running = true;
-            var thread = new Thread(() =>
+            thread = new Thread(() =>
             {
                 float[] frame = new float[AudioStreamFormat.FrameValues];
                 for (int n = 0; running; n++)
@@ -431,7 +483,11 @@ public sealed class AudioTests : IAsyncLifetime
                         frame[2 * i] = frame[(2 * i) + 1] = 0.3f * MathF.Sin(2 * MathF.PI * 440 * ((n * AudioStreamFormat.FrameSamples) + i) / AudioStreamFormat.SampleRate);
                     }
 
-                    onFrame(frame);
+                    if (!silent)
+                    {
+                        onFrame(frame);
+                    }
+
                     Thread.Sleep(AudioStreamFormat.FrameMilliseconds);
                 }
             }) { IsBackground = true };
@@ -439,7 +495,10 @@ public sealed class AudioTests : IAsyncLifetime
             return new Stop(() =>
             {
                 running = false;
-                thread.Join();
+                if (!silent)
+                {
+                    thread.Join();
+                }
             });
         }
     }

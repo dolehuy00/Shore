@@ -221,6 +221,10 @@ public sealed partial class AudioService
             {
                 logger.LogDebug("Audio keep-alive reply to {Endpoint}: {Error}", listener.Endpoint, ex.SocketErrorCode);
             }
+            catch (ObjectDisposedException) when (disposed)
+            {
+                // Playing stopped meanwhile: the receive loop ends next. Uncaught on this thread it would end the app.
+            }
         }
 
         private void Resend(Listener listener, ReadOnlySpan<uint> sequences, byte[] resent)
@@ -240,6 +244,10 @@ public sealed partial class AudioService
                 catch (SocketException ex)
                 {
                     logger.LogDebug("Audio resend to {Endpoint}: {Error}", listener.Endpoint, ex.SocketErrorCode);
+                }
+                catch (ObjectDisposedException) when (disposed)
+                {
+                    return;
                 }
             }
         }
