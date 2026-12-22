@@ -146,10 +146,10 @@ sequenceDiagram
 ## 8. Xử lý lỗi
 
 - Mọi thao tác mạng có timeout.
-- Tải file rớt giữa chừng → **nối lại và tải tiếp bằng Range** trong cửa sổ 60 giây; quá thì Lỗi ([06 §5](06-file-transfer.md)).
+- Tải file rớt giữa chừng → **nối lại và tải tiếp bằng Range** trong cửa sổ 60 giây; quá thì Lỗi, bấm [Tải lại] thì đi tiếp ([06 §5](06-file-transfer.md)).
 - Request điều khiển (giao offer, receipts, hello) được retry nhẹ với backoff. Giao offer thất bại vì người nhận offline thì để lại, giao khi họ online.
 - Lỗi trả về dạng `application/problem+json` với `code` ổn định ([05](05-protocol.md)).
-- Khởi động app thì dọn mọi file `.skpart` còn sót và đánh dấu Lỗi các transfer chưa kết thúc.
+- Khởi động app thì tải tiếp các transfer đang chạy lúc app tắt và dọn các file `.skpart` không còn tải tiếp được.
 
 ## 9. Port sang Linux/macOS
 

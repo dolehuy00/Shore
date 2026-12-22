@@ -52,6 +52,9 @@ public sealed class InboxService(
     private static readonly TimeSpan ProgressEvery = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan HashWait = TimeSpan.FromMinutes(10);
 
+    /// <summary>What came of a file is kept this long to go on from.</summary>
+    private static readonly TimeSpan PartialRetention = TimeSpan.FromDays(7);
+
     /// <summary>A small copy bigger than this is not one (the sender makes them at most 640 px, tens of KB).</summary>
     private const long PreviewMaxBytes = 1L << 20;
     private static readonly TimeSpan PreviewTimeout = TimeSpan.FromSeconds(20);
@@ -75,7 +78,12 @@ public sealed class InboxService(
         long since = (timeProvider.GetUtcNow() - HistoryRetention).ToUnixTimeMilliseconds();
         await using SqliteConnection connection = await database.OpenAsync(cancellationToken);
 
-        // Downloads do not survive a restart (docs/06-file-transfer.md §5): whatever was running failed.
+        // Running when the app went (docs/06-file-transfer.md §5): these go on below, with the files picked then.
+        var interrupted = (await connection.QueryAsync<(string SenderId, string OfferId, string FileId)>(
+            """
+            SELECT SenderId, OfferId, FileId FROM InboxFiles JOIN InboxOffers USING (SenderId, OfferId)
+            WHERE InboxOffers.State = 'downloading' AND InboxFiles.State = 'downloading';
+            """)).ToLookup(f => new OfferKey(DeviceId.Parse(f.SenderId), f.OfferId), f => f.FileId);
         await connection.ExecuteAsync("UPDATE InboxOffers SET State = 'failed' WHERE State = 'downloading';");
 
         var offerRows = await connection.QueryAsync<InboxOfferRow>(
@@ -127,6 +135,10 @@ public sealed class InboxService(
 
         DeleteLeftoverPartialFiles();
         LoadPreviews();
+        foreach (IGrouping<OfferKey, string> offer in interrupted)
+        {
+            Download(offer.Key, [.. offer]);
+        }
     }
 
     public IReadOnlyList<ReceivedOffer> GetOffers()
@@ -233,6 +245,7 @@ public sealed class InboxService(
             }
 
             DeletePreviews(item.Key);
+            DeletePartialFiles(item);
 
             if (item.State == InboxState.New && item.ExpiresAt > timeProvider.GetUtcNow())
             {
@@ -320,6 +333,7 @@ public sealed class InboxService(
 
         foreach (OfferKey key in expired)
         {
+            DeletePartialFiles(key);
             await SaveOfferStateAsync(key, InboxState.Expired);
         }
     }
@@ -423,6 +437,7 @@ public sealed class InboxService(
             item.Cancellation?.Cancel();
         }
 
+        DeletePartialFiles(key);
         await SaveOfferStateAsync(key, InboxState.Withdrawn);
     }
 
@@ -464,6 +479,7 @@ public sealed class InboxService(
             }
 
             DeletePreviews(key);
+            DeletePartialFiles(key);
             foreach (string file in delete)
             {
                 try
@@ -700,7 +716,8 @@ public sealed class InboxService(
             string root = DestinationRoot(item.Key.SenderId);
             Directory.CreateDirectory(root);
             List<FileItem> wanted = [.. item.Files.Where(f => f.State != InboxFileState.Completed && (selection is null || selection.Contains(f.FileId)))];
-            EnsureFreeSpace(root, wanted.Sum(f => f.Size));
+            await SaveWantedAsync(item.Key, wanted);
+            EnsureFreeSpace(root, wanted.Sum(f => f.Size) - wanted.Where(f => !f.IsDirectory).Sum(f => LengthOf(PartialPathOf(item.Key, root, f))));
             await SendReceiptAsync(item, ReceiptStatus.Downloading);
 
             // Folders of picked files are created on the way; empty folders only come with a full download.
@@ -749,7 +766,13 @@ public sealed class InboxService(
             item.Cancellation = null;
         }
 
+        if (final is InboxState.Cancelled or InboxState.Withdrawn)
+        {
+            DeletePartialFiles(item);
+        }
+
         await SaveOfferStateAsync(item.Key, final);
+        await SaveWantedAsync(item.Key, []);
         await SendReceiptAsync(item, final switch
         {
             InboxState.Completed => ReceiptStatus.Completed,
@@ -772,7 +795,7 @@ public sealed class InboxService(
     {
         string target = SafeCombine(root, file.Segments);
         string folder = Path.GetDirectoryName(target)!;
-        string temp = $"{target}.{item.Key.OfferId[..8]}.skpart";
+        string temp = PartialPathOf(item.Key, root, file);
         file.State = InboxFileState.Downloading;
         file.Error = null;
         file.BytesReceived = 0;
@@ -823,7 +846,11 @@ public sealed class InboxService(
         }
         catch (Exception ex) when (ex is DownloadFailedException or OperationCanceledException or IOException or UnauthorizedAccessException)
         {
-            TryDelete(temp);
+            if (ex is not DownloadFailedException { ConnectionLost: true } || LengthOf(temp) == 0)
+            {
+                TryDelete(temp);
+            }
+
             await SetFileResultAsync(item, file, InboxFileState.Failed, null, ex is OperationCanceledException ? null : ex.Message);
             if (ex is OperationCanceledException)
             {
@@ -995,6 +1022,40 @@ public sealed class InboxService(
         return true;
     }
 
+    /// <summary>Where a file downloads to until it is whole.</summary>
+    private static string PartialPathOf(OfferKey key, string root, FileItem file) => $"{SafeCombine(root, file.Segments)}.{key.OfferId[..8]}.skpart";
+
+    private static long LengthOf(string path) => new FileInfo(path) is { Exists: true } file ? file.Length : 0;
+
+    private void DeletePartialFiles(OfferKey key)
+    {
+        Item? item;
+        lock (gate)
+        {
+            // One downloading right now deletes its own when it ends.
+            if (!items.TryGetValue(key, out item) || item.Cancellation is not null)
+            {
+                return;
+            }
+        }
+
+        DeletePartialFiles(item);
+    }
+
+    /// <summary>What came of the files not here in full, once they will not be gone on with.</summary>
+    private void DeletePartialFiles(Item item)
+    {
+        string root = DestinationRoot(item.Key.SenderId);
+        foreach (string partial in item.Files.Where(f => !f.IsDirectory && f.State != InboxFileState.Completed).Select(f => PartialPathOf(item.Key, root, f)))
+        {
+            if (File.Exists(partial))
+            {
+                TryDelete(partial);
+            }
+        }
+    }
+
+    /// <summary>At start: only what a download can still go on from stays.</summary>
     private void DeleteLeftoverPartialFiles()
     {
         string root = settings.Current.DownloadDirectory;
@@ -1003,11 +1064,25 @@ public sealed class InboxService(
             return;
         }
 
+        HashSet<string> kept;
+        lock (gate)
+        {
+            kept = new HashSet<string>(
+                items.Values.Where(i => i.State is InboxState.New or InboxState.Partial or InboxState.Failed && i.ExpiresAt > timeProvider.GetUtcNow())
+                    .SelectMany(i => i.Files.Where(f => !f.IsDirectory && f.State is InboxFileState.Failed or InboxFileState.Downloading)
+                        .Select(f => PartialPathOf(i.Key, DestinationRoot(i.Key.SenderId), f))),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        DateTime tooOld = timeProvider.GetUtcNow().UtcDateTime - PartialRetention;
         try
         {
-            foreach (string partial in Directory.EnumerateFiles(root, "*.skpart", SearchOption.AllDirectories))
+            foreach (string partial in Directory.EnumerateFiles(Path.GetFullPath(root), "*.skpart", SearchOption.AllDirectories))
             {
-                TryDelete(partial);
+                if (!kept.Contains(partial) || File.GetLastWriteTimeUtc(partial) < tooOld)
+                {
+                    TryDelete(partial);
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1066,6 +1141,20 @@ public sealed class InboxService(
         }
 
         Changed?.Invoke(this, item.Key);
+    }
+
+    /// <summary>Remembers which files this download is for, to go on with them if the app goes meanwhile.</summary>
+    private async Task SaveWantedAsync(OfferKey key, List<FileItem> wanted)
+    {
+        await using SqliteConnection connection = await database.OpenAsync();
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
+        await connection.ExecuteAsync(
+            "UPDATE InboxFiles SET State = 'available' WHERE SenderId = @sender AND OfferId = @offerId AND State = 'downloading';",
+            new { sender = key.SenderId.Value, offerId = key.OfferId }, transaction);
+        await connection.ExecuteAsync(
+            "UPDATE InboxFiles SET State = 'downloading' WHERE SenderId = @sender AND OfferId = @offerId AND FileId = @FileId;",
+            wanted.Select(f => new { sender = key.SenderId.Value, offerId = key.OfferId, f.FileId }), transaction);
+        await transaction.CommitAsync();
     }
 
     private async Task SaveOfferStateAsync(OfferKey key, InboxState state)

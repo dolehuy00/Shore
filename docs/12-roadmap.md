@@ -51,7 +51,7 @@ Mỗi milestone kết thúc bằng một bản **chạy được, demo được*
 - Benchmark 10.000 file × 4 KB, cả hai đầu trên một máy: ~69 giây (~145 file/giây), giới hạn bởi việc tạo file của hệ điều hành/antivirus (đo riêng: 290–590 file/giây chỉ phía nhận). Kèm sửa: giới hạn 10.000 **file** (thư mục không tính), checksum long-poll (bỏ chờ 1 giây mỗi file nhỏ), lọc log từng request của ASP.NET Core (110.033 dòng → 22 dòng).
 - **Chưa làm:** benchmark LAN 1 Gbps giữa hai máy thật. Windows toast chuyển sang M6 (làm cùng package identity).
 
-**Xong khi:** gửi 20 GB đạt ≥ 90 MB/s và hash khớp; rút dây 20 giây rồi cắm lại thì tải tiếp; rút 2 phút thì báo Lỗi rõ ràng, không để lại file rác, và [Tải lại] thành công.
+**Xong khi:** gửi 20 GB đạt ≥ 90 MB/s và hash khớp; rút dây 20 giây rồi cắm lại thì tải tiếp; rút 2 phút thì báo Lỗi rõ ràng, và [Tải lại] tải tiếp thành công (từ 2026-12-22 `.skpart` được giữ lại cho việc này).
 
 ## M4 — Khác subnet tự động & triển khai
 

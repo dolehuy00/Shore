@@ -83,8 +83,8 @@ Mỗi mục: **Bối cảnh → Quyết định → Hệ quả**. Trạng thái:
 **Quyết định:**
 - **Offer** = file + danh sách người nhận, mở đến khi thu hồi / hết hạn (mặc định 24 giờ). Dùng chung cho 1–1, nhiều người, nhóm.
 - Người nhận thấy offer trong **Hộp nhận**; tải hết / chọn file / bỏ qua / để sau.
-- Người nhận `GET` stream. Rớt mạng → **Reconnecting**, thử lại với backoff, tải tiếp bằng `Range` + `If-Range/ETag` trong **cửa sổ 60 giây**. Quá thì Failed, xóa `.skpart`, [Tải lại] nếu offer còn mở.
-- Tiến độ chỉ giữ trong bộ nhớ, không tải tiếp qua lần khởi động lại.
+- Người nhận `GET` stream. Rớt mạng → **Reconnecting**, thử lại với backoff, tải tiếp bằng `Range` + `If-Range/ETag` trong **cửa sổ 60 giây**. Quá thì Failed, [Tải lại] nếu offer còn mở.
+- ~~Quá cửa sổ thì xóa `.skpart`; tiến độ chỉ giữ trong bộ nhớ, không tải tiếp qua lần khởi động lại.~~ Đổi 2026-12-22: giữ `.skpart`, mở lại app thì tự tải tiếp ([06 §5](06-file-transfer.md)), vì điện thoại hay tắt app giữa chừng file lớn.
 - Người gửi đọc thẳng file gốc (Q14); snapshot khi file bị khóa ghi hoặc khi người dùng bật "luôn sao chép tạm". Hash tính một lần phía gửi (cache), incremental phía nhận.
 
 **Hệ quả:**

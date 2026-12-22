@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Shore.Core.Identity;
 using Shore.Engine.Api;
 using Shore.Engine.Chat;
+using Shore.Engine.Transfers;
 using Shore.UI.ViewModels;
 
 namespace Shore.UI.Tests;
@@ -37,6 +38,32 @@ public class ChatTests
         Assert.False(ChatPersonViewModel.ReactedLast(message, null, null));
         Assert.Equal(message.AddMinutes(1), ChatPersonViewModel.At(message, file, null));
         Assert.Equal(file.At, ChatPersonViewModel.At(null, file, null));
+    }
+
+    [Fact]
+    public void A_download_that_ended_early_can_be_started_again_from_its_card()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        ReceivedOffer offer = new(
+            Mai, "o", null, 5, now, now.AddDays(1), InboxState.Failed, 0, null, "Mất kết nối.",
+            [new InboxFile("f", "a.bin", 5, false, InboxFileState.Failed, null, null)], now, Recalled: false);
+
+        Assert.Equal((true, "Tải"), Button(offer with { State = InboxState.New }));
+        Assert.Equal((true, "Tải lại"), Button(offer));
+        Assert.Equal((true, "Tải lại"), Button(offer with { State = InboxState.Cancelled }));
+        Assert.Equal((true, "Tải phần còn lại"), Button(offer with { State = InboxState.Partial }));
+        Assert.False(Button(offer with { State = InboxState.Completed }).Shown);
+        Assert.False(Button(offer with { State = InboxState.Withdrawn }).Shown);
+        Assert.False(Button(offer with { ExpiresAt = now.AddMinutes(-1) }).Shown);
+        Assert.False(Button(offer with { Recalled = true }).Shown);
+        Assert.False(Button(offer, online: false).Shown);
+
+        static (bool Shown, string Text) Button(ReceivedOffer offer, bool online = true)
+        {
+            var card = new ChatFileViewModel("received:o", null!);
+            card.Update(offer, online);
+            return (card.CanDownload, card.DownloadText);
+        }
     }
 
     [Fact]

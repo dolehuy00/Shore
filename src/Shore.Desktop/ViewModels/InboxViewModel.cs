@@ -453,12 +453,7 @@ public sealed partial class InboxItemViewModel(OfferKey key, InboxViewModel owne
         IsDownloading = value.State == InboxState.Downloading;
         CanDownload = open && sourceOnline && value.State is InboxState.New or InboxState.Partial or InboxState.Failed or InboxState.Cancelled;
         CanPick = CanDownload && value.Files.Count(f => !f.IsDirectory && f.State != InboxFileState.Completed) > 1;
-        DownloadText = value.State switch
-        {
-            InboxState.New => L.T("Tải"),
-            InboxState.Partial => L.T("Tải phần còn lại"),
-            _ => L.T("Tải lại"),
-        };
+        DownloadText = TransferText.Download(value.State);
         // Files that just arrived are there; others are read from the disk when the page is shown.
         if (checkedState != value.State)
         {

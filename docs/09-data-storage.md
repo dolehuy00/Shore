@@ -268,7 +268,7 @@ CREATE TABLE ActivityLog (
 );
 ```
 
-> Trạng thái tải dở (`.skpart`, số byte, hash state) **chỉ nằm trong bộ nhớ**, không lưu DB, vì không tải tiếp qua lần khởi động lại.
+> Số byte và hash state của file tải dở không lưu DB: độ dài `.skpart` cho biết đã có bao nhiêu, và app băm lại phần đó khi tải tiếp. DB chỉ nhớ file nào đang được tải (`InboxFiles.State = 'downloading'`) để tải tiếp sau khi mở lại app ([06 §5](06-file-transfer.md)).
 
 ## 3. Dọn dẹp
 
@@ -280,7 +280,7 @@ CREATE TABLE ActivityLog (
 | `group-files\` (máy chủ nhóm) | Theo GPO `GroupServerFileDays` (7 ngày); xóa khi tác giả ngừng, thu hồi hay đóng nhóm; dọn mỗi giờ |
 | `previews\` | Xóa khi offer bị xóa hay thu hồi; lúc khởi động dọn của offer không còn |
 | `ChatMessages` | Không tự xóa; người dùng xóa từng tin hoặc cả hội thoại (kèm file thoại) |
-| `.skpart` | Xóa khi lỗi/hủy; dọn phần sót lúc khởi động |
+| `.skpart` | Xóa khi hủy hay lỗi không tải tiếp được; mất kết nối hay tắt app thì giữ tối đa 7 ngày; dọn phần sót lúc khởi động |
 | `Peers` Unknown không thấy lại | 30 ngày |
 | `PeerEndpoints` không thành công | 14 ngày |
 | `HashCache` | 30 ngày không dùng |

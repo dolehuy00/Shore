@@ -433,7 +433,7 @@
                         </Grid>
                         <!-- Small copies of pictures not downloaded yet (docs/19-transfers-preview.md §7): [Tải] for the originals. -->
                         <ProgressBar Value="{Binding Progress}" Maximum="100" IsVisible="{Binding IsDownloading}" MinWidth="0" Margin="0,2" />
-                        <Button Classes="accent" Content="{l:T 'Tải'}" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" Padding="12,4" />
+                        <Button Classes="accent" Content="{Binding DownloadText}" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" Padding="12,4" />
                       </StackPanel>
                       <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsPlain}">
                         <Border Classes="tile" Width="36" Height="36" CornerRadius="8" VerticalAlignment="Top">
@@ -449,7 +449,7 @@
                           <TextBlock Classes="muted" Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap" />
                           <ProgressBar Value="{Binding Progress}" Maximum="100" IsVisible="{Binding IsDownloading}" MinWidth="0" Margin="0,4" />
                           <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                            <Button Classes="accent" Content="{l:T 'Tải'}" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" Padding="12,4" />
+                            <Button Classes="accent" Content="{Binding DownloadText}" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" Padding="12,4" />
                             <Button Content="{l:T 'Xem'}" Command="{Binding ShowCommand}" Padding="12,4" IsVisible="{Binding IsFiles}" />
                             <Button Content="{l:T 'Sao chép'}" Command="{Binding CopyCommand}" Padding="12,4" IsVisible="{Binding CanCopy}" />
                             <Button Content="{l:T 'Mở'}" Command="{Binding OpenLinkCommand}" Padding="12,4" IsVisible="{Binding IsLink}" />

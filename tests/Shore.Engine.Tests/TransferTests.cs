@@ -2,13 +2,17 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using Dapper;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Shore.Core.Discovery;
 using Shore.Core.Identity;
 using Shore.Core.Platform;
 using Shore.Engine.Api;
 using Shore.Engine.Chat;
 using Shore.Engine.Monitoring;
 using Shore.Engine.Settings;
+using Shore.Engine.Storage;
 using Shore.Engine.Transfers;
 using Shore.Engine.Trust;
 
@@ -291,6 +295,86 @@ public sealed class TransferTests : IAsyncLifetime
         b.Inbox.Download(key);
         await WaitUntil(() => b.Inbox.Get(key)!.State == InboxState.Completed);
         Assert.Equal("two", await File.ReadAllTextAsync(Path.Combine(b.DownloadDirectory, "photos", "2.jpg"), Ct));
+    }
+
+    [Fact]
+    public async Task A_download_the_app_closed_during_goes_on_with_the_files_picked()
+    {
+        const int Here = 3_000_000;
+        byte[] content = RandomNumberGenerator.GetBytes(5_000_000);
+        string root = Path.Combine(a.WorkDirectory, "photos");
+        Directory.CreateDirectory(root);
+        await File.WriteAllBytesAsync(Path.Combine(root, "1.raw"), content, Ct);
+        await File.WriteAllTextAsync(Path.Combine(root, "2.raw"), "two", Ct);
+        ReceivedOffer offer = await WaitForOfferAsync(b, await SendAsync(a, [root], b.Id));
+        var key = new OfferKey(a.Id, offer.OfferId);
+        string first = offer.Files.Single(f => f.RelativePath == "photos/1.raw").FileId;
+
+        // As the app leaves it when it is closed while 1.raw, the only one picked, downloads.
+        Directory.CreateDirectory(Path.Combine(b.DownloadDirectory, "photos"));
+        string partial = Path.Combine(b.DownloadDirectory, "photos", $"1.raw.{offer.OfferId[..8]}.skpart");
+        string leftover = Path.Combine(b.DownloadDirectory, "old.zip.12345678.skpart");
+        await File.WriteAllBytesAsync(partial, content[..Here], Ct);
+        await File.WriteAllTextAsync(leftover, "of an offer long gone", Ct);
+        await ExecuteAsync(b, "UPDATE InboxOffers SET State = 'downloading';");
+        await ExecuteAsync(b, $"UPDATE InboxFiles SET State = 'downloading' WHERE FileId = '{first}';");
+
+        await b.Inbox.LoadAsync(Ct);
+        await WaitUntil(() => b.Inbox.Get(key)!.State == InboxState.Partial);
+
+        Assert.Equal(content, await File.ReadAllBytesAsync(Path.Combine(b.DownloadDirectory, "photos", "1.raw"), Ct));
+        Assert.False(File.Exists(Path.Combine(b.DownloadDirectory, "photos", "2.raw")));
+        Assert.Equal(content.Length - Here, a.Offers.GetOffers().Single().Recipients.Single().BytesServed);
+        Assert.Empty(Directory.GetFiles(b.DownloadDirectory, "*.skpart", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task What_came_before_the_sender_was_gone_too_long_is_kept_to_go_on_later()
+    {
+        const int Here = 3_000_000;
+        byte[] content = RandomNumberGenerator.GetBytes(5_000_000);
+        await using TestNode c = await TestNode.StartAsync("C", "\"reconnectWindowSeconds\": 15");
+        await a.ConnectAsync(c);
+        ReceivedOffer offer = await WaitForOfferAsync(c, await SendAsync(a, [WriteFile(a, "data.bin", content)], c.Id));
+        var key = new OfferKey(a.Id, offer.OfferId);
+        Directory.CreateDirectory(c.DownloadDirectory);
+        string partial = Path.Combine(c.DownloadDirectory, $"data.bin.{offer.OfferId[..8]}.skpart");
+        await File.WriteAllBytesAsync(partial, content[..Here], Ct);
+
+        // Nobody answers there.
+        c.Directory.Observe(
+            new PresencePacket { Type = PresencePacketTypes.Heartbeat, Id = a.Id.Value, Name = "peer", Port = FreePort.Tcp() }, IPAddress.Loopback);
+        c.Inbox.Download(key);
+        await WaitUntil(() => c.Inbox.Get(key)!.ReconnectingUntil is not null);
+        Assert.Equal(1, await CountAsync(c, "SELECT COUNT(*) FROM InboxOffers JOIN InboxFiles USING (SenderId, OfferId) WHERE InboxOffers.State = 'downloading' AND InboxFiles.State = 'downloading';"));
+        await WaitUntil(() => c.Inbox.Get(key)!.State == InboxState.Failed, TimeSpan.FromSeconds(40));
+        Assert.Equal(Here, new FileInfo(partial).Length);
+
+        c.Sees(a);
+        ReceivedOffer done = await DownloadAsync(c, offer);
+
+        Assert.Equal(InboxState.Completed, done.State);
+        Assert.Equal(content, await File.ReadAllBytesAsync(done.Files.Single().FinalPath!, Ct));
+        Assert.Equal(content.Length - Here, a.Offers.GetOffers().Single().Recipients.Single().BytesServed);
+        Assert.False(File.Exists(partial));
+    }
+
+    [Fact]
+    public async Task What_came_of_a_file_goes_when_it_cannot_go_on()
+    {
+        string offerId = await SendAsync(a, [WriteFile(a, "data.bin", RandomNumberGenerator.GetBytes(5000))], b.Id);
+        ReceivedOffer offer = await WaitForOfferAsync(b, offerId);
+        string partial = Path.Combine(b.DownloadDirectory, $"data.bin.{offerId[..8]}.skpart");
+        Directory.CreateDirectory(b.DownloadDirectory);
+
+        // Not what the sender has: found out at the end, and started over the next time.
+        await File.WriteAllBytesAsync(partial, new byte[1000], Ct);
+        Assert.Equal(InboxState.Failed, (await DownloadAsync(b, offer)).State);
+        Assert.False(File.Exists(partial));
+
+        await File.WriteAllBytesAsync(partial, new byte[1000], Ct);
+        await a.Offers.WithdrawAsync(offerId);
+        await WaitUntil(() => b.Inbox.Get(new OfferKey(a.Id, offerId))!.State == InboxState.Withdrawn && !File.Exists(partial));
     }
 
     [Fact]
@@ -599,6 +683,18 @@ public sealed class TransferTests : IAsyncLifetime
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task ExecuteAsync(TestNode node, string sql)
+    {
+        await using SqliteConnection connection = await node.Get<SqliteDatabase>().OpenAsync(Ct);
+        await connection.ExecuteAsync(sql);
+    }
+
+    private static async Task<int> CountAsync(TestNode node, string sql)
+    {
+        await using SqliteConnection connection = await node.Get<SqliteDatabase>().OpenAsync(Ct);
+        return await connection.ExecuteScalarAsync<int>(sql);
+    }
 
     private static string WriteFile(TestNode node, string name, byte[] content)
     {

@@ -14,12 +14,17 @@ public delegate Task<HttpResponseMessage> RangeRequester(long offset, EntityTagH
 public sealed record DownloadProgress(long BytesReceived, DateTimeOffset? ReconnectingUntil);
 
 /// <summary>The download cannot finish; <see cref="Exception.Message"/> is shown to the user.</summary>
-public sealed class DownloadFailedException(string message, Exception? innerException = null) : Exception(message, innerException);
+public sealed class DownloadFailedException(string message, Exception? innerException = null) : Exception(message, innerException)
+{
+    /// <summary>Only the connection is missing: what came can be gone on from later.</summary>
+    public bool ConnectionLost { get; init; }
+}
 
 /// <summary>
 /// Streams one file to disk while hashing it (docs/06-file-transfer.md §5, §7).
 /// A dropped connection is resumed with a Range request from the byte already received; the ETag
 /// (If-Range) guarantees the rest comes from the same file version. Giving up after the reconnect window.
+/// What an earlier download left at the same path is hashed and gone on from; the caller checks the hash of the whole.
 /// </summary>
 public sealed class FileDownloader(TimeProvider timeProvider)
 {
@@ -37,10 +42,8 @@ public sealed class FileDownloader(TimeProvider timeProvider)
         IProgress<DownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
-        await using var file = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.Asynchronous);
+        await using FileStream file = Open(tempPath, size);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        WriteOrFail(() => file.SetLength(size));
-
         long received = 0;
         EntityTagHeaderValue? etag = null;
         DateTimeOffset? failingSince = null;
@@ -48,6 +51,13 @@ public sealed class FileDownloader(TimeProvider timeProvider)
         byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
         {
+            while (await file.ReadAsync(buffer, cancellationToken) is > 0 and int here)
+            {
+                hash.AppendData(buffer, 0, here);
+                received += here;
+                progress?.Report(new DownloadProgress(received, null));
+            }
+
             while (received < size)
             {
                 try
@@ -90,7 +100,7 @@ public sealed class FileDownloader(TimeProvider timeProvider)
                     DateTimeOffset giveUpAt = failingSince.Value + reconnectWindow;
                     if (now >= giveUpAt)
                     {
-                        throw new DownloadFailedException(L.T("Mất kết nối với máy gửi quá lâu."), ex);
+                        throw new DownloadFailedException(L.T("Mất kết nối với máy gửi quá lâu."), ex) { ConnectionLost = true };
                     }
 
                     progress?.Report(new DownloadProgress(received, giveUpAt));
@@ -157,11 +167,23 @@ public sealed class FileDownloader(TimeProvider timeProvider)
         _ => false,
     };
 
-    private static void WriteOrFail(Action write)
+    /// <summary>
+    /// The file's length says how much came, so its room on the disk is reserved without making it longer.
+    /// </summary>
+    private static FileStream Open(string tempPath, long size)
     {
+        bool goesOn = new FileInfo(tempPath) is { Exists: true, Length: > 0 and var length } && length <= size;
         try
         {
-            write();
+            return new FileStream(tempPath, new FileStreamOptions
+            {
+                Mode = goesOn ? FileMode.Open : FileMode.Create,
+                Access = FileAccess.ReadWrite,
+                Share = FileShare.None,
+                BufferSize = BufferSize,
+                Options = FileOptions.Asynchronous,
+                PreallocationSize = goesOn ? 0 : size,
+            });
         }
         catch (IOException ex)
         {

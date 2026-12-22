@@ -40,7 +40,7 @@ Trong công ty, chuyển file giữa các máy (build, backup, log, installer, t
 | UC-02 | Kết nối | A bấm [Kết nối] trên thẻ B → B chấp nhận → hai người tin cậy nhau. |
 | UC-03 | **Gửi file** | Kéo thả file vào 1 hoặc nhiều người (Trusted hoặc cùng nhóm) → họ nhận thông báo. |
 | UC-04 | **Nhận file** | Mở Hộp nhận → thấy file ai gửi, bao nhiêu → [Tải] / chọn file / [Bỏ qua] / để sau. |
-| UC-05 | Rớt mạng | Wi-Fi rớt 10 giây → "Đang thử lại…" → tải tiếp. Rớt quá 60 giây → Lỗi → [Tải lại]. |
+| UC-05 | Rớt mạng | Wi-Fi rớt 10 giây → "Đang thử lại…" → tải tiếp. Rớt quá 60 giây → Lỗi → [Tải lại], tải tiếp từ chỗ dở. |
 | UC-06 | Thu hồi | Người gửi thu hồi offer → ai chưa tải thì không tải được nữa. |
 | UC-07 | Thêm máy khác subnet | Nhập hostname/IP một lần → app nhớ, và thấy thêm người khác qua người đó. |
 | UC-08 | Tạo nhóm | Đặt tên → nhóm hiện trong "Nhóm trong mạng". |
@@ -75,7 +75,7 @@ Trong công ty, chuyển file giữa các máy (build, backup, log, installer, t
 | FR-21 | Người nhận thấy offer trong Hộp nhận và tự chọn: tải hết, tải một phần, bỏ qua, để sau. |
 | FR-22 | Người gửi thấy trạng thái từng người nhận; thu hồi được. |
 | FR-23 | Tiến độ, tốc độ, thời gian còn lại; hủy được. |
-| FR-24 | **Rớt mạng ngắn → tự nối lại và tải tiếp**; quá cửa sổ (mặc định 60 giây) → Lỗi, xóa file tạm, cho [Tải lại]. |
+| FR-24 | **Rớt mạng ngắn → tự nối lại và tải tiếp**; quá cửa sổ (mặc định 60 giây) → Lỗi, giữ phần đã có, [Tải lại] thì tải tiếp. Tắt app giữa chừng thì mở lại tự tải tiếp. |
 | FR-25 | Kiểm tra SHA-256 sau khi nhận. |
 | FR-26 | Kiểm tra dung lượng đĩa trước khi tải. |
 | FR-27 | File đã nhận là bản sao độc lập, **không bao giờ bị app xóa**. |

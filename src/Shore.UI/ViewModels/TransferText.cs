@@ -156,6 +156,14 @@ public static partial class TransferText
         _ => L.T("sắp hết hạn"),
     };
 
+    /// <summary>The button that downloads a received offer.</summary>
+    public static string Download(InboxState state) => state switch
+    {
+        InboxState.New => L.T("Tải"),
+        InboxState.Partial => L.T("Tải phần còn lại"),
+        _ => L.T("Tải lại"),
+    };
+
     /// <summary>A received offer whose time is over; <paramref name="server"/> is the group server it was on, if any.</summary>
     public static string Expired(DeviceId? server) => server is null ? L.T("Đã hết hạn") : L.T("File đã hết hạn trên máy chủ");
 

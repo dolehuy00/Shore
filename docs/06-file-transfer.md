@@ -77,7 +77,7 @@ Màn hình người gửi hiện từng người nhận: *"Mai ✅ · Tuấn ⬇
 ```text
 Available ──[Tải]──► Downloading ⇄ Reconnecting ──► Verifying ──► Completed
     │                     │             │
-    │                     │             └─ quá thời gian chờ ──► Failed ──[Tải lại]──► Downloading (từ đầu)
+    │                     │             └─ quá thời gian chờ ──► Failed ──[Tải lại]──► Downloading (từ chỗ dở nếu còn `.skpart`)
     └─[Bỏ qua]─► Declined └─[Hủy]─► Cancelled
 ```
 
@@ -90,11 +90,14 @@ Rớt Wi-Fi vài giây, rút cắm dây, đổi mạng, hay máy bên kia lag…
 | 1 | Stream lỗi (socket reset, timeout 15 giây không có byte) → trạng thái **Reconnecting**. Giữ nguyên `.skpart` và trạng thái hash trong bộ nhớ |
 | 2 | Thử lại sau 1s, 2s, 4s, 8s, 15s, 30s… Mỗi lần thử, Connector chọn lại địa chỉ (người gửi có thể đã đổi IP) |
 | 3 | Kết nối lại được → `GET` với **`Range: bytes=<số byte đã nhận>-`** và `If-Range: <ETag>` → **tải tiếp từ chỗ dở** |
-| 4 | Tổng thời gian chờ vượt **cửa sổ kết nối lại** (mặc định **60 giây**, cấu hình được 15–300 giây) → **Failed**, xóa `.skpart` |
+| 4 | Tổng thời gian chờ vượt **cửa sổ kết nối lại** (mặc định **60 giây**, cấu hình được 15–300 giây) → **Failed**, giữ `.skpart` để [Tải lại] đi tiếp |
 | 5 | Người gửi báo offline (bye/Offline) giữa chừng → vẫn chờ hết cửa sổ, vì có thể họ chỉ đổi mạng |
 
 - **ETag** = hash của `(size, modifiedAt)` file nguồn. File nguồn đổi trong lúc chờ → `If-Range` không khớp → Failed với lý do *"File gốc đã bị thay đổi"*.
-- Chỉ tải tiếp **trong cùng phiên chạy app**. Thoát app / máy nhận tắt → `.skpart` bị xóa lúc khởi động lại. Nếu offer còn mở thì người nhận bấm **Tải lại** (từ đầu).
+- **Tắt app giữa chừng** (từ 2026-12-22): DB nhớ những file đang được tải (`InboxFiles.State = 'downloading'`). Mở lại app thì tự tải tiếp đúng các file đó, không thêm file người dùng không chọn.
+  - Độ dài `.skpart` là số byte đã có: app đọc lại để băm, rồi `GET` phần còn thiếu bằng `Range`. Không cần `If-Range`: máy có file từ chối (`412`) nếu file gốc đã đổi, và hash cuối cùng vẫn phải khớp.
+  - Trong 60 giây không gặp máy có file → Failed, `.skpart` vẫn được giữ cho lần [Tải lại] sau.
+- `.skpart` bị xóa khi: người dùng hủy, người gửi thu hồi hay từ chối, offer hết hạn hay bị xóa, hash không khớp, lỗi ghi đĩa; và lúc khởi động nếu không còn tải tiếp được hoặc đã 7 ngày không ghi thêm.
 - UI: *"Mất kết nối với Huy — đang thử lại (còn 42 giây)…"* với nút [Hủy].
 
 ## 6. Người gửi: đọc file
@@ -117,12 +120,12 @@ Downloads\Shore\
 └── release-notes.pdf        ← đã xong
 ```
 
-1. Tạo `.skpart`, cấp phát trước bằng `SetLength`.
+1. Tạo `.skpart`, giữ chỗ trước trên đĩa (`PreallocationSize`, không làm file dài ra: độ dài file là số byte đã nhận).
 2. Ghi tuần tự, tính SHA-256 incremental (`IncrementalHash`). Khi nối lại, tiếp tục đúng từ offset đã có, nên trạng thái hash vẫn đúng.
 3. Đủ byte → so với hash của người gửi.
 4. Khớp → đổi tên (trùng tên thì `ten (1).ext`), đặt `LastWriteTime` gốc, gắn MOTW.
 5. Không khớp → Failed, xóa `.skpart`.
-6. Khởi động app → xóa mọi `.skpart` còn sót.
+6. Khởi động app → xóa các `.skpart` không còn tải tiếp được (§5).
 
 Nơi lưu mặc định: `%USERPROFILE%\Downloads\Shore\`. Có tùy chọn thư mục con theo người gửi, và nút "Tải vào…" để chọn nơi khác.
 
@@ -131,13 +134,13 @@ Nơi lưu mặc định: `%USERPROFILE%\Downloads\Shore\`. Có tùy chọn thư 
 | Tình huống | Kết quả |
 |---|---|
 | Rớt mạng ngắn | Reconnecting → tải tiếp |
-| Không nối lại được sau 60 giây | Failed, xóa `.skpart`; [Tải lại] nếu offer còn mở |
+| Không nối lại được sau 60 giây | Failed, giữ `.skpart`; [Tải lại] tải tiếp nếu offer còn mở |
 | Người gửi thu hồi | Dừng, "Đã thu hồi" |
 | Người nhận hủy | Cancelled |
 | File nguồn bị đổi | Failed: "File gốc đã bị thay đổi" |
 | Hết dung lượng | Failed, xóa `.skpart` |
 | Hash không khớp | Failed: "Dữ liệu hỏng khi truyền"; [Tải lại] |
-| Thoát app | Mọi transfer đang chạy → Failed |
+| Thoát app | Mở lại thì tự tải tiếp (§5) |
 
 Thông báo luôn nói bằng lời thường và kèm nút hành động.
 

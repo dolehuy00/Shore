@@ -46,6 +46,27 @@ public sealed class FileDownloaderTests : IDisposable
     }
 
     [Fact]
+    public async Task Goes_on_from_what_is_on_disk_and_hashes_all_of_it()
+    {
+        const int here = 2_000_000;
+        await File.WriteAllBytesAsync(TempPath, content[..here], Ct);
+
+        string hash = await downloader.DownloadAsync(Serve(), TempPath, content.Length, TimeSpan.FromSeconds(5), null, Ct);
+
+        Assert.Equal(content, await File.ReadAllBytesAsync(TempPath, Ct));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(content)), hash);
+        Assert.Equal((here, (EntityTagHeaderValue?)null), Assert.Single(requests));
+
+        // Nothing left to ask for; and more than the file has is not of this file.
+        requests.Clear();
+        Assert.Equal(hash, await downloader.DownloadAsync(Serve(), TempPath, content.Length, TimeSpan.FromSeconds(5), null, Ct));
+        Assert.Empty(requests);
+        await File.WriteAllBytesAsync(TempPath, new byte[content.Length + 1], Ct);
+        Assert.Equal(hash, await downloader.DownloadAsync(Serve(), TempPath, content.Length, TimeSpan.FromSeconds(5), null, Ct));
+        Assert.Equal((0L, (EntityTagHeaderValue?)null), Assert.Single(requests));
+    }
+
+    [Fact]
     public async Task Reports_reconnecting_while_the_sender_is_unreachable()
     {
         var reports = new List<DownloadProgress>();

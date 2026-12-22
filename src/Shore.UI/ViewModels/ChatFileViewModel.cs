@@ -234,6 +234,9 @@ public sealed partial class ChatFileViewModel(string id, ChatViewModel owner) : 
     public partial bool CanDownload { get; set; }
 
     [ObservableProperty]
+    public partial string DownloadText { get; set; } = L.T("Tải");
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDownloading))]
     public partial double Progress { get; set; } = -1;
 
@@ -318,7 +321,9 @@ public sealed partial class ChatFileViewModel(string id, ChatViewModel owner) : 
             _ => TransferText.Expired(offer.Server),
         };
         StatusText = offer.Recalled ? Time(offer.SentAt) : Status(offer.SentAt, offer.TotalBytes, state);
-        CanDownload = !offer.Recalled && offer.State == InboxState.New && senderOnline && offer.ExpiresAt > DateTimeOffset.UtcNow;
+        CanDownload = !offer.Recalled && senderOnline && offer.ExpiresAt > DateTimeOffset.UtcNow
+            && offer.State is InboxState.New or InboxState.Partial or InboxState.Failed or InboxState.Cancelled;
+        DownloadText = TransferText.Download(offer.State);
         Progress = offer.State == InboxState.Downloading && offer.TotalBytes > 0 ? 100.0 * offer.BytesReceived / offer.TotalBytes : -1;
     }
 
