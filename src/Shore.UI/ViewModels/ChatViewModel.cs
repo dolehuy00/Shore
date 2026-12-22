@@ -1339,7 +1339,10 @@ public sealed partial class ChatViewModel : ObservableObject
                     ShowCard(card, received, null, received.Server is null
                         ? live.GetValueOrDefault(received.SenderId) is { State: PeerState.Online }
                         : groups.CanChat(groupId));
-                    card.ShowAuthor(NameOf(groupId, received.SenderId, received.SenderId.ShortForm), received.SenderId);
+                    // Out of the group its member list is gone: the name their messages came with.
+                    card.ShowAuthor(
+                        NameOf(groupId, received.SenderId, messages.LastOrDefault(m => m.Author == received.SenderId)?.AuthorName ?? received.SenderId.ShortForm),
+                        received.SenderId);
                     break;
                 case (ChatFileViewModel card, SentOffer sent):
                     ShowCard(card, sent, null, false);

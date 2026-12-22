@@ -1,6 +1,6 @@
 # 23 — Máy chủ nhóm, và nhóm P2P không chuyển hộ (G1–G7)
 
-> Trạng thái: **G1–G3 xong** (2026-12-20), **G4, G5 xong** (2026-12-22): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy; tạo và quản trị nhóm trên máy chủ; tin nhắn và file của nhóm đi qua máy chủ. G6–G7 là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
+> Trạng thái: **G1–G3 xong** (2026-12-20), **G4, G5 xong** (2026-12-22): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy; tạo và quản trị nhóm trên máy chủ; tin nhắn và file của nhóm đi qua máy chủ. **G6 làm được một phần** (2026-12-22, §10); G7 là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
 
 ## Có nên dựng máy chủ nhóm?
 
@@ -133,7 +133,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 - Máy chủ giữ file theo thời hạn và hạn mức của nhóm (GPO); hết hạn thì thẻ thành "File đã hết hạn trên máy chủ". Người vào sau thấy và tải được file còn hạn.
 - File đã tải về máy người nhận vẫn là của họ, vĩnh viễn ([Q6/Q8](open-questions.md)).
 - Đã làm ở G5 (2026-12-22):
-  - **Tải lên**: máy gửi **đẩy** file lên theo khúc 2 MiB, không phải máy chủ kéo về, nên máy gửi chỉ cần gọi được máy chủ. Mỗi khúc nói bắt đầu từ byte nào; máy chủ trả lời đang có tới đâu, nên đứt ở đâu thì đi tiếp từ đó. Máy chủ khởi động lại thì file đang dở tải lại từ đầu, file đã xong giữ nguyên. Máy chủ offline thì offer nằm "chờ máy chủ nhóm" và tự đi khi máy chủ online lại.
+  - **Tải lên**: máy gửi **đẩy** file lên theo khúc 2 MiB, không phải máy chủ kéo về, nên máy gửi chỉ cần gọi được máy chủ. Mỗi khúc nói bắt đầu từ byte nào; máy chủ trả lời đang có tới đâu, nên đứt ở đâu thì đi tiếp từ đó. Máy chủ khởi động lại thì file đang dở cũng đi tiếp từ phần đã có trên đĩa (sửa ở G6; trước đó phải tải lại từ đầu); mã băm cuối không khớp vì đĩa mất dữ liệu lúc sập nguồn thì file tự tải lại từ đầu một lần. Máy chủ offline thì offer nằm "chờ máy chủ nhóm" và tự đi khi máy chủ online lại.
   - **Danh sách có chữ ký** (`GroupOfferBody`, mục đích `shore-group-offer/1`): tải xong, tác giả ký tên file, cỡ, SHA-256 của từng file cùng lời nhắn. Máy chủ so với thứ đã nhận rồi mới báo cho nhóm; thành viên kiểm chữ ký và kiểm file tải về theo mã băm **tác giả ký**, không theo lời máy chủ. Máy chủ không giả hay sửa được file mà không lộ.
   - **Tới thành viên**: mục `offer` trong nhật ký nhóm (§5.3), nên người vắng hay vào sau đều thấy thẻ file. Tải bằng luồng có sẵn (Range, ETag, nối lại 60 giây) nhưng từ máy chủ; người gửi tắt máy vẫn tải được. File có trước lúc vào nhóm thì không báo và không tự tải. Bản nhỏ của ảnh do máy gửi làm, máy chủ không giải mã gì.
   - **Kiểm thành viên ở mỗi lần gọi** (tải, bản nhỏ, từng khúc tải lên). Người bị loại nhận `403` từ lần gọi tiếp theo; lần tải đang chạy dở thì chạy hết.
@@ -143,7 +143,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
   - **Gửi cho vài người** trong nhóm (trang Nhóm, bỏ chọn bớt người) vẫn đi thẳng tới từng người như nhóm P2P: máy chủ chỉ nhận file cho cả nhóm.
   - Nơi lưu: `group-files\{nhóm}\{offer}\` trong thư mục dữ liệu máy chủ, tên file là số thứ tự. Đóng nhóm thì xóa cả thư mục nhóm.
   - Hạn chế: máy chủ có thể **giấu** một thẻ file mà không ai biết (file không có số đếm như tin). "Đã nhận" không có chữ ký. Báo ngừng chia sẻ (khác với thu hồi) cũng không có chữ ký. `GroupServerMessageDays` ngắn hơn `GroupServerFileDays` thì thẻ file mất theo tin với người chưa nhận.
-  - Tốc độ tải lên đo trong một tiến trình, bản Debug: 82–97 MB/s mỗi file qua Kestrel (máy chủ và PC dùng), 145 MB/s qua MiniHttpServer; đo cả luồng qua Kestrel khi máy gửi đồng thời băm file chỉ được 53 MB/s. Phải đo lại trên hai máy thật ở G6.
+  - Tốc độ tải lên đo trong một tiến trình, bản Debug: 82–97 MB/s mỗi file qua Kestrel (máy chủ và PC dùng), 145 MB/s qua MiniHttpServer; đo cả luồng qua Kestrel khi máy gửi đồng thời băm file chỉ được 53 MB/s. Kết quả thử thật ở §10.
 
 ### 5.5 Máy chủ tắt
 
@@ -174,7 +174,7 @@ Nhóm P2P giữ là P2P. Muốn lên máy chủ thì tạo nhóm mới trên má
 | **G3** ✅ (2026-12-20) | Nhóm có máy chủ: tạo, lệnh chủ nhóm ký, chủ nhóm phụ, danh sách do máy chủ ký, long-poll; giao diện PC và điện thoại; ô soạn khóa tới G4 | G2 |
 | **G4** ✅ (2026-12-22) | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
 | **G5** ✅ (2026-12-22) | File qua máy chủ: tải lên, tải về, hạn và hạn mức, người vào sau thấy file còn hạn; danh sách file có chữ ký | G3; §9 Q1 |
-| **G6** | Thử thật: máy chủ là laptop (cài MSI), PC + OPPO + Nubia; tắt máy chủ giữa chừng; một điện thoại offline qua đêm; loại người khi chủ nhóm offline; file lớn khi người gửi đã tắt máy; đo tốc độ tải lên qua dây 1 Gbps | G4, G5 |
+| **G6** (một phần, 2026-12-22, §10) | Thử thật: máy chủ là laptop (cài MSI), PC + OPPO + Nubia; tắt máy chủ giữa chừng; một điện thoại offline qua đêm; loại người khi chủ nhóm offline; file lớn khi người gửi đã tắt máy; đo tốc độ tải lên qua dây 1 Gbps | G4, G5 |
 | **G7** | Mã hóa đầu-cuối cho nhóm có máy chủ: khóa nhóm, xoay khóa khi có người rời hay bị loại, người mới nhận khóa cho phần lịch sử được thấy; máy chủ chỉ giữ bản mã. Thiết kế riêng trước khi làm (§9 Q4) | G6 |
 
 G1 độc lập, làm trước được.
@@ -214,3 +214,24 @@ G1 độc lập, làm trước được.
 | Q5 | Chuyển nhóm P2P đang có lên máy chủ? | Theo đề xuất: **không chuyển**; tạo nhóm mới và mời lại |
 | Q6 | Máy chủ cài thế nào? | Theo đề xuất: **tùy chọn trong MSI hiện có** (`SERVER_MODE=1`), cùng phiên bản với app, cập nhật cùng lúc |
 | Q7 | Máy chủ có nhận cả chat 1-1 (hòm thư khi người kia offline)? | Theo đề xuất: **không**; 1-1 vẫn P2P như [15](15-chat.md). Cân nhắc lại sau G6 |
+
+## 10. Thử thật (G6, 2026-12-22)
+
+Laptop MSI chạy cả máy chủ (`Shore.Server.exe` chạy tay, chưa cài MSI) và app PC; OPPO Reno10 (Android 13) và Nubia Z2577 (Android 16) qua Wi-Fi 5 GHz.
+
+| Bài thử | Kết quả |
+|---|---|
+| Tạo nhóm trên máy chủ, hai điện thoại xin vào, duyệt; nhắn tin, "Đã nhận", "Đã xem" | Đạt |
+| File 60 MB và 2 GB, tải khi người gửi **đã tắt app** | Đạt; SHA-256 trên điện thoại trùng bản gốc (60 MB cả hai máy, 2 GB trên Nubia) |
+| Giết máy chủ khi Nubia đang tải 2 GB, bật lại sau khoảng 10 giây | Đạt: tự tải tiếp |
+| Giết máy chủ khi PC đang tải lên 2 GB | Ban đầu tải lại từ 0; đã sửa: đi tiếp từ 1048 MB |
+| Máy chủ offline | Phòng chỉ đọc trên cả ba máy, file ghi "chờ máy chủ nhóm" |
+| Chủ nhóm tắt app, chủ nhóm phụ (OPPO) loại Nubia | Đạt: Nubia bị khóa ngay, không nhận tin gửi sau đó. Lần tải đang dở vẫn chạy hết (thiết kế §5.4): với Wi-Fi chậm, đó là hơn 1 GB sau khi bị loại |
+| Người bị loại xin vào lại, chủ nhóm phụ duyệt | Đạt; thấy cả tin trong lúc vắng |
+| Điện thoại tắt app, mở lại sau | Đạt trong 1 phút (3 tin, 1 ảnh) |
+
+Sửa ở G6: tải lên đi tiếp sau khi máy chủ khởi động lại (§5.4); thẻ file ghi "Lỗi:" không có lý do sau khi app bị tắt lúc đang tải; người đã ra khỏi nhóm thấy mã máy thay cho tên người gửi file.
+
+Tốc độ: PC lên máy chủ cùng máy khoảng 105 MB/s trong 10 giây đầu, trung bình 40–75 MB/s khi máy bận việc khác. Wi-Fi hôm thử nghẽn (TCP thô không qua Shore chỉ 0,7–4,7 MB/s), app tải được tới 5,5 MB/s, nên số này không nói lên tốc độ của Shore.
+
+**Chưa thử**: cài MSI `SERVER_MODE=1` (cần admin); mạng Public (MSI chỉ mở firewall Domain và Private, nên điện thoại không gọi được máy chủ khi Windows xếp mạng là Public); điện thoại offline qua đêm; dây 1 Gbps; điện thoại tải file lên máy chủ.

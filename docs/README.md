@@ -40,7 +40,7 @@
 | 20 | [Điện thoại làm Host nhóm](20-phone-host.md) | H1–H3: điện thoại tạo và quản lý nhóm, duyệt từ thông báo, giữ online bằng Chạy nền |
 | 21 | [Âm thanh trong Tin nhắn](21-chat-audio.md) | Nghe ngay trong hội thoại, phát cho người / nhóm từ ⋮, người cùng nhóm nghe được |
 | 22 | [Dữ liệu cỡ thật](22-scale.md) | Đo với 50 000 tin, nhóm 100 người, 4 000 file; sửa truy vấn; kế hoạch S1–S3 cho giao diện |
-| 23 | [Máy chủ nhóm, và nhóm P2P không chuyển hộ](23-group-server.md) | G1–G5 xong (nhóm P2P bỏ chuyển hộ; `Shore.Server` chạy và được tìm thấy; tạo và quản trị nhóm trên máy chủ, chủ nhóm phụ; tin nhắn và file đi qua máy chủ); kế hoạch G6–G7: máy chủ tùy chọn cho nhóm cần thông suốt (khi nào nên dựng, được gì, trả gì); nhóm P2P bỏ chuyển hộ |
+| 23 | [Máy chủ nhóm, và nhóm P2P không chuyển hộ](23-group-server.md) | G1–G5 xong (nhóm P2P bỏ chuyển hộ; `Shore.Server` chạy và được tìm thấy; tạo và quản trị nhóm trên máy chủ, chủ nhóm phụ; tin nhắn và file đi qua máy chủ); G6 thử thật một phần; kế hoạch G7: máy chủ tùy chọn cho nhóm cần thông suốt (khi nào nên dựng, được gì, trả gì); nhóm P2P bỏ chuyển hộ |
 | — | [Quyết định kiến trúc (ADR)](decisions.md) | Nhật ký quyết định & lý do |
 | — | [Câu hỏi mở](open-questions.md) | Những điểm cần chốt thêm |
 

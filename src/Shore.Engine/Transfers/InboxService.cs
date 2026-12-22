@@ -76,8 +76,6 @@ public sealed class InboxService(
         await using SqliteConnection connection = await database.OpenAsync(cancellationToken);
 
         // Downloads do not survive a restart (docs/06-file-transfer.md §5): whatever was running failed.
-        await connection.ExecuteAsync(
-            "UPDATE InboxFiles SET State = 'failed', Error = @Error WHERE State = 'downloading';", new { Error = L.T("App đã tắt khi đang tải.") });
         await connection.ExecuteAsync("UPDATE InboxOffers SET State = 'failed' WHERE State = 'downloading';");
 
         var offerRows = await connection.QueryAsync<InboxOfferRow>(
@@ -115,6 +113,12 @@ public sealed class InboxService(
                             SignedSha256 = row.ServerId is null ? null : file.Sha256,
                         });
                     }
+                }
+
+                if (item.State == InboxState.Failed)
+                {
+                    // A file that failed has its reason; with none, the app went while it downloaded.
+                    item.Error = ReasonOf(item, L.T("App đã tắt khi đang tải."));
                 }
 
                 items[key] = item;
@@ -736,11 +740,7 @@ public sealed class InboxService(
                 : InboxState.Failed;
             if (final == InboxState.Failed && item.Error is null)
             {
-                // One file: its own reason. Several: how many arrived, then the first reason.
-                string? reason = item.Files.FirstOrDefault(f => f.Error is not null)?.Error;
-                int files = item.Files.Count(f => !f.IsDirectory);
-                int filesDone = item.Files.Count(f => !f.IsDirectory && f.State == InboxFileState.Completed);
-                item.Error = files == 1 ? reason : L.F("{0}/{1} file đã nhận. {2}", filesDone, files, reason);
+                item.Error = ReasonOf(item);
             }
 
             item.State = final;
@@ -757,6 +757,15 @@ public sealed class InboxService(
             _ => ReceiptStatus.Failed,
         });
         logger.LogInformation("Offer {Offer} from {Sender}: {State}", item.Key.OfferId, item.Key.SenderId, final);
+    }
+
+    /// <summary>Why a download failed. One file: its own reason. Several: how many arrived, then the first reason.</summary>
+    private static string? ReasonOf(Item item, string? otherwise = null)
+    {
+        string? reason = item.Files.FirstOrDefault(f => f.Error is not null)?.Error ?? otherwise;
+        int files = item.Files.Count(f => !f.IsDirectory);
+        int filesDone = item.Files.Count(f => !f.IsDirectory && f.State == InboxFileState.Completed);
+        return files == 1 ? reason : L.F("{0}/{1} file đã nhận. {2}", filesDone, files, reason);
     }
 
     private async Task DownloadFileAsync(Item item, string root, FileItem file, CancellationToken cancellationToken)

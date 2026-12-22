@@ -53,6 +53,9 @@ public sealed class GroupServerFiles : IDisposable
 
     /// <summary>Files that are partly here. Not kept over a restart: such a file starts over, those that are whole do not.</summary>
     private readonly ConcurrentDictionary<(string OfferId, string FileId), Upload> uploads = new();
+
+    /// <summary>Offers with a file taken up from disk after a restart.</summary>
+    private readonly ConcurrentDictionary<string, byte> resumed = new();
     private int streams;
 
     public GroupServerFiles(
@@ -127,9 +130,19 @@ public sealed class GroupServerFiles : IDisposable
                     var received = (await connection.QueryAsync<(string FileId, long Size)>(
                         "SELECT FileId, Size FROM ServerOfferFiles WHERE OfferId = @OfferId AND Sha256 IS NOT NULL;", new { offer.OfferId }))
                         .ToDictionary(f => f.FileId, f => f.Size);
-                    foreach (var (key, upload) in uploads.Where(u => u.Key.OfferId == offer.OfferId))
+                    foreach (var (key, upload) in uploads.Where(u => u.Key.OfferId == offer.OfferId && u.Value.Opened))
                     {
                         received.TryAdd(key.FileId, upload.Length);
+                    }
+
+                    // From before we restarted; not begun is left out.
+                    string folder = FolderOf(groupId, offer.OfferId);
+                    foreach (FileRow file in await FilesAsync(connection, offer.OfferId))
+                    {
+                        if (File.Exists(Path.Combine(folder, $"{file.Place}")))
+                        {
+                            received.TryAdd(file.FileId, LengthToGoOnFrom(Path.Combine(folder, $"{file.Place}"), file.Size));
+                        }
                     }
 
                     return PeerResponse.Json(new GroupUploadState(false, Received: received));
@@ -219,6 +232,13 @@ public sealed class GroupServerFiles : IDisposable
                 return Closed();
             }
 
+            string path = Path.Combine(FolderOf(file.GroupId, offerId), $"{file.Place}");
+            if (!upload.Opened)
+            {
+                // Not cancelled with the call: of a large file it may take longer, and the author's next try finds it done.
+                await OpenAsync(upload, offerId, path, file.Size);
+            }
+
             if (at != upload.Length || upload.Done)
             {
                 return PeerResponse.Json(new GroupUploadPart(upload.Length));
@@ -233,7 +253,7 @@ public sealed class GroupServerFiles : IDisposable
             try
             {
                 await using var target = new FileStream(
-                    Path.Combine(FolderOf(file.GroupId, offerId), $"{file.Place}"), at == 0 ? FileMode.Create : FileMode.Open, FileAccess.Write, FileShare.Read | FileShare.Delete);
+                    path, at == 0 ? FileMode.Create : FileMode.Open, FileAccess.Write, FileShare.Read | FileShare.Delete);
                 target.Position = at;
                 await target.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
             }
@@ -263,6 +283,43 @@ public sealed class GroupServerFiles : IDisposable
             ArrayPool<byte>.Shared.Return(buffer);
         }
     }
+
+    /// <summary>Takes up a file partly here from before we restarted: its hash goes on from the bytes on disk.</summary>
+    private async Task OpenAsync(Upload upload, string offerId, string path, long size)
+    {
+        long length = File.Exists(path) ? LengthToGoOnFrom(path, size) : 0;
+        if (length > 0)
+        {
+            resumed.TryAdd(offerId, 0);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(PartBytes);
+            try
+            {
+                await using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 0, useAsync: true);
+                for (long at = 0; at < length; at += PartBytes)
+                {
+                    await source.ReadExactlyAsync(buffer.AsMemory(0, PartBytes));
+                    upload.Hash.AppendData(buffer, 0, PartBytes);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not go on with a file of {Offer}, starting it over", offerId);
+                upload.Hash.GetHashAndReset();
+                length = 0;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        upload.Length = length;
+        upload.Opened = true;
+    }
+
+    /// <summary>The whole parts here of a file; never all of it, as its last part is what finishes it.</summary>
+    private static long LengthToGoOnFrom(string path, long size) =>
+        Math.Max(0, Math.Min(new FileInfo(path).Length, size - 1)) / PartBytes * PartBytes;
 
     /// <summary>The small copy of a picture, made by the author's app: a server decodes nothing.</summary>
     internal async Task<PeerResponse> HandleThumbnailAsync(DeviceId author, string offerId, string fileId, Stream body, CancellationToken cancellationToken)
@@ -308,8 +365,7 @@ public sealed class GroupServerFiles : IDisposable
                 return Closed();
             }
 
-            var here = (await connection.QueryAsync<FileRow>(
-                "SELECT FileId, Place, RelativePath, Size, Sha256 FROM ServerOfferFiles WHERE OfferId = @offerId;", new { offerId })).ToDictionary(f => f.FileId);
+            var here = (await FilesAsync(connection, offerId)).ToDictionary(f => f.FileId);
             List<GroupOfferFile> listed = [.. (list.Files ?? []).Where(f => f is { RelativePath: { } path } && !path.EndsWith('/'))];
             if (list.OfferId != offerId || !GroupChatSignature.VerifyOffer(offer.GroupId, author, list) || !InboxService.IsValid(list.ToManifest(offer.GroupId))
                 || listed.Count != here.Count
@@ -326,6 +382,16 @@ public sealed class GroupServerFiles : IDisposable
 
             if (!listed.TrueForAll(f => f.Sha256 == here[f.FileId].Sha256))
             {
+                if (resumed.TryRemove(offerId, out _))
+                {
+                    // Taken up from disk after the computer went down, which may have lost the last of it: once more, from the start.
+                    logger.LogWarning("Files {Offer} of {Author} were damaged on disk, starting them over", offerId, author);
+                    DeleteDirectory(FolderOf(offer.GroupId, offerId));
+                    Directory.CreateDirectory(FolderOf(offer.GroupId, offerId));
+                    await connection.ExecuteAsync("UPDATE ServerOfferFiles SET Sha256 = NULL WHERE OfferId = @offerId;", new { offerId });
+                    return PeerResponse.Problem(HttpStatusCode.Conflict, ApiErrorCodes.Busy);
+                }
+
                 logger.LogWarning("Files {Offer} of {Author} did not arrive as they were sent", offerId, author);
                 await DropAsync(connection, offer);
                 return PeerResponse.Problem(HttpStatusCode.Conflict, ApiErrorCodes.HashMismatch);
@@ -590,6 +656,9 @@ public sealed class GroupServerFiles : IDisposable
     private static Task<OfferRow?> FindAsync(SqliteConnection connection, string offerId) =>
         connection.QueryFirstOrDefaultAsync<OfferRow>($"{OfferRow.Select} WHERE OfferId = @offerId;", new { offerId });
 
+    private static Task<IEnumerable<FileRow>> FilesAsync(SqliteConnection connection, string offerId) => connection.QueryAsync<FileRow>(
+        "SELECT FileId, Place, RelativePath, Size, Sha256 FROM ServerOfferFiles WHERE OfferId = @offerId;", new { offerId });
+
     private async Task<FileRow?> FindForAsync(string offerId, string fileId)
     {
         await using SqliteConnection connection = await database.OpenAsync();
@@ -612,6 +681,9 @@ public sealed class GroupServerFiles : IDisposable
         public IncrementalHash Hash { get; } = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         public long Length { get; set; }
+
+        /// <summary>What was on disk of it is counted in.</summary>
+        public bool Opened { get; set; }
 
         /// <summary>All of it is here, for a part that waited while the last one came.</summary>
         public bool Done { get; set; }

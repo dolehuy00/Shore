@@ -146,6 +146,51 @@ public sealed class GroupServerFilesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_upload_goes_on_after_the_server_restarts()
+    {
+        byte[] content = RandomNumberGenerator.GetBytes((2 * GroupServerFiles.PartBytes) + 700);
+        OfferManifest manifest = Manifest(("a.bin", content.Length));
+        await OfferAsync(huy, manifest);
+        await PartAsync(huy, $"offers/{manifest.OfferId}/files/f0/parts?at=0", content[..GroupServerFiles.PartBytes]);
+
+        GroupServerFiles restarted = Restarted();
+        Assert.Equal(GroupServerFiles.PartBytes, Value<GroupUploadState>(await restarted.HandleOfferAsync(huy.Id, manifest)).Received!["f0"]);
+        await UploadAsync(restarted, manifest, content, GroupServerFiles.PartBytes);
+        Assert.True(Value<GroupUploadState>(await restarted.HandleSignedAsync(huy.Id, manifest.OfferId, Signed(huy, manifest, content))).Done);
+    }
+
+    [Fact]
+    public async Task What_the_disk_lost_when_the_server_went_down_goes_up_again()
+    {
+        byte[] content = RandomNumberGenerator.GetBytes(GroupServerFiles.PartBytes + 700);
+        OfferManifest manifest = Manifest(("a.bin", content.Length));
+        await OfferAsync(huy, manifest);
+        await PartAsync(huy, $"offers/{manifest.OfferId}/files/f0/parts?at=0", content[..GroupServerFiles.PartBytes]);
+        await File.WriteAllBytesAsync(Path.Combine(FolderOf(manifest.OfferId), "0"), new byte[GroupServerFiles.PartBytes], Ct);
+
+        GroupServerFiles restarted = Restarted();
+        await UploadAsync(restarted, manifest, content, GroupServerFiles.PartBytes);
+        // The author tries again later, instead of being told it is gone for good.
+        Assert.Equal(ApiErrorCodes.Busy, Assert.IsType<ProblemPeerResponse>(
+            await restarted.HandleSignedAsync(huy.Id, manifest.OfferId, Signed(huy, manifest, content))).Code);
+        Assert.Empty(Value<GroupUploadState>(await restarted.HandleOfferAsync(huy.Id, manifest)).Received!);
+        await UploadAsync(restarted, manifest, content, 0);
+        Assert.True(Value<GroupUploadState>(await restarted.HandleSignedAsync(huy.Id, manifest.OfferId, Signed(huy, manifest, content))).Done);
+    }
+
+    [Fact]
+    public async Task A_download_the_app_closed_during_says_so()
+    {
+        string offerId = await SendAsync([await FileAsync("a.bin", 10)]);
+        await ArrivedAsync(mai, offerId);
+        await ExecuteAsync(mai, "UPDATE InboxOffers SET State = 'downloading';");
+
+        await mai.Inbox.LoadAsync(Ct);
+
+        Assert.Equal((InboxState.Failed, "App đã tắt khi đang tải."), (Received(mai, offerId)!.State, Received(mai, offerId)!.Error));
+    }
+
+    [Fact]
     public async Task What_is_not_as_its_author_signed_reaches_nobody()
     {
         byte[] content = RandomNumberGenerator.GetBytes(100);
@@ -322,6 +367,21 @@ public sealed class GroupServerFilesTests : IAsyncLifetime
         await WaitUntil(() => Received(node, offer.OfferId)!.State is InboxState.Completed or InboxState.Failed);
         Assert.Equal((InboxState.Completed, null), (Received(node, offer.OfferId)!.State, Received(node, offer.OfferId)!.Error));
     }
+
+    /// <summary>The server's files as after a restart: only what is on disk and in the database.</summary>
+    private GroupServerFiles Restarted() => ActivatorUtilities.CreateInstance<GroupServerFiles>(server.Get<IServiceProvider>());
+
+    private async Task UploadAsync(GroupServerFiles files, OfferManifest manifest, byte[] content, int from)
+    {
+        for (int at = from; at < content.Length; at += GroupServerFiles.PartBytes)
+        {
+            int end = Math.Min(at + GroupServerFiles.PartBytes, content.Length);
+            PeerResponse response = await files.HandlePartAsync(huy.Id, manifest.OfferId, "f0", at, new MemoryStream(content[at..end]), Ct);
+            Assert.Equal(end, Value<GroupUploadPart>(response).Received);
+        }
+    }
+
+    private static T Value<T>(PeerResponse response) => Assert.IsType<T>(Assert.IsType<JsonPeerResponse>(response).Value);
 
     private string FolderOf(string offerId) => Path.Combine(server.Get<AppPaths>().GroupFilesDirectory, group.Id, offerId);
 
