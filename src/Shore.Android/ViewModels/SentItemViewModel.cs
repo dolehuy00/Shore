@@ -44,16 +44,18 @@ public sealed partial class SentItemViewModel(SentOffer offer, MainViewModel own
     {
         Summary = $"{TransferText.Summary(value.Paths)} · {TransferText.Size(value.TotalBytes)}";
         Contents.Update(value.Paths);
-        Recipients = string.Join("\n", value.Recipients.Select(r => $"{owner.NameOf(r.DeviceId)}: {State(r.State)}"));
+        Recipients = string.Join("\n", value.Recipients.Select(r => $"{owner.NameOf(r.DeviceId)}: {(r.DeviceId == value.Server ? TransferText.Upload(value, r) : State(r.State))}"));
         Kind = TransferText.KindOf([.. value.Paths.Where(p => !p.EndsWith('/'))]);
         Status = value.State switch
         {
             OfferState.Open => value.HasChangedFiles ? L.T("Đang mở · có file đã bị sửa") : L.T("Đang mở"),
             OfferState.Withdrawn => L.T("Đã thu hồi"),
-            OfferState.Expired => L.T("Đã hết hạn"),
+            OfferState.Expired => TransferText.Expired(value),
+            OfferState.Done when value.Server is not null && value.Paths.Count > 0 =>
+                L.F("Trên máy chủ nhóm · {0}", TransferText.Remaining(value.ExpiresAt - DateTimeOffset.UtcNow)),
             _ => L.T("Hoàn tất"),
         };
-        CanWithdraw = value.State == OfferState.Open;
+        CanWithdraw = value.CanWithdraw;
     }
 
     [RelayCommand]

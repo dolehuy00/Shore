@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Shore.Core.Identity;
 using Shore.Engine.Api;
 using Shore.Engine.Groups;
+using Shore.Engine.Transfers;
 
 namespace Shore.Engine.Chat;
 
@@ -358,6 +359,22 @@ public sealed partial class GroupChatService
             case { Kind: GroupFeedKinds.Reaction, Reaction: { } reaction }
                 when !mine && ChatReactions.IsEmoji(reaction.Emoji) && GroupChatSignature.VerifyReaction(groupId, author, reaction):
                 await StoreReactionAsync(groupId, author, reaction, history);
+                return false;
+
+            case { Kind: GroupFeedKinds.Offer, Offer: { } offer } when !mine && GroupChatSignature.VerifyOffer(groupId, author, offer):
+                await inbox.HandleServerOfferAsync(server, groupId, author, offer, history);
+                return false;
+
+            case { Kind: GroupFeedKinds.Withdrawn, OfferId: { } offerId } when !mine:
+                await inbox.HandleWithdrawnAsync(author, offerId);
+                return false;
+
+            case { Kind: GroupFeedKinds.OfferRecall, Recall: { } recall } when !mine && recall.IsOfferRecallOf(groupId, author):
+                await inbox.HandleRecalledAsync(author, [recall.Id]);
+                return false;
+
+            case { Kind: GroupFeedKinds.Taken, OfferId: { } offerId } when !mine:
+                await offers.TakenAsync(offerId, author);
                 return false;
 
             case { Kind: GroupFeedKinds.Delivered or GroupFeedKinds.Read, UpTo: { } upTo } when !mine:

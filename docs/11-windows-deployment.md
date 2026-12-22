@@ -41,7 +41,7 @@ msiexec /i Shore-0.1.0-x64.msi /qn SERVER_MODE=1
 ```
 
 - Cài thêm `Shore.Server.exe` (cùng thư mục, cùng phiên bản với app) làm service **ShoreServer**: tự chạy cùng Windows, chạy bằng `NT AUTHORITY\LocalService`, lỗi thì khởi động lại sau 60 giây.
-- Dữ liệu ở `%ProgramData%\Shore\Server` (khóa, `shore.db`, `logs\shore-server-*.log`). Thư mục được tạo lúc service chạy lần đầu, chỉ service, Administrators và SYSTEM đọc được. Sao lưu: cả thư mục này ([ADR-013](decisions.md)).
+- Dữ liệu ở `%ProgramData%\Shore\Server` (khóa, `shore.db`, `group-files\` là file các nhóm, `logs\shore-server-*.log`). Ổ chứa thư mục này cần đủ chỗ: mặc định tới 20 GB mỗi nhóm. Thư mục được tạo lúc service chạy lần đầu, chỉ service, Administrators và SYSTEM đọc được. Sao lưu: cả thư mục này ([ADR-013](decisions.md)).
 - Cổng HTTPS riêng **TCP 47472** (không theo GPO `ApiPort`), discovery chung UDP 47470, nên máy chủ và app chạy được trên cùng một máy.
 - Rule firewall riêng cho `Shore.Server.exe`, Domain + Private, có cả khi `FIREWALL_RULES=0`.
 - Máy chủ không hiện trong Hàng xóm; các máy thấy nó ở **Cài đặt → Mạng → Kiểm tra lại** ("Máy chủ nhóm"). Máy ở subnet khác biết nó qua GPO `GroupServerAddresses`.
@@ -84,6 +84,8 @@ Template nằm ở `deploy/admx/`: `Shore.admx` + `en-US\Shore.adml` + `vi-VN\Sh
 | `EnableBridge` | dword | `1` luôn bật / `0` luôn tắt Bridge trên máy này | ✅ |
 | `BridgeAddresses` | multi-string | Bridge biết trước | ✅ |
 | `GroupServerMessageDays` | dword 1–36500 | Trên máy chủ nhóm: xóa tin nhắn nhóm cũ hơn số ngày này; không đặt thì giữ vĩnh viễn ([23 §5.3](23-group-server.md)) | ✅ |
+| `GroupServerFileDays` | dword 1–3650 | Trên máy chủ nhóm: giữ file gửi vào nhóm số ngày này; không đặt thì 7 ([23 §5.4](23-group-server.md)) | ✅ |
+| `GroupServerFileQuotaGB` | dword 1–1048576 | Trên máy chủ nhóm: file của mỗi nhóm chiếm tối đa số GB này; không đặt thì 20 ([23 §5.4](23-group-server.md)) | ✅ |
 | `GroupServerAddresses` | multi-string | Máy chủ nhóm biết trước: tên máy hay IP, có thể kèm `:cổng` (mặc định 47472); chỉ IT đặt ([23](23-group-server.md)) | ✅ |
 | `ProbeSubnets` | multi-string | Dải CIDR để quét | ✅ |
 | `DiscoveryPort` / `ApiPort` | dword | Đổi cổng (đồng bộ toàn mạng); một mục "Cổng mạng" trong ADMX | ✅ |

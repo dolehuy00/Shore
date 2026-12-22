@@ -22,8 +22,9 @@ namespace Shore.Engine.Transfers;
 /// recipients pull the files over HTTPS with Range requests. Offers stay open until withdrawn,
 /// expired or finished by everyone, and survive app restarts.
 /// </summary>
-public sealed class OfferService(
+public sealed partial class OfferService(
     SqliteDatabase database,
+    ShoreEngine engine,
     PeerClient client,
     PeerDirectory directory,
     GroupStore groups,
@@ -90,7 +91,7 @@ public sealed class OfferService(
         long since = (timeProvider.GetUtcNow() - HistoryRetention).ToUnixTimeMilliseconds();
         await using SqliteConnection connection = await database.OpenAsync(cancellationToken);
         var offerRows = await connection.QueryAsync<OfferRow>(
-            "SELECT OfferId, GroupId, Note, TotalBytes, State, CreatedAt, ExpiresAt, Recalled FROM Offers WHERE CreatedAt >= @since;", new { since });
+            "SELECT OfferId, GroupId, Note, TotalBytes, State, CreatedAt, ExpiresAt, Recalled, ServerId, Error FROM Offers WHERE CreatedAt >= @since;", new { since });
         var fileRows = (await connection.QueryAsync<OfferFileRow>(
             "SELECT OfferId, FileId, RelativePath, Size, ModifiedAt, SourcePath, SnapshotPath, Changed FROM OfferFiles;")).ToLookup(f => f.OfferId);
         var recipientRows = (await connection.QueryAsync<RecipientRow>(
@@ -105,6 +106,8 @@ public sealed class OfferService(
                     GroupId = row.GroupId,
                     Files = [.. fileRows[row.OfferId].Select(f => f.ToFile())],
                     Recalled = row.Recalled != 0,
+                    Server = row.ServerId is null ? null : DeviceId.Parse(row.ServerId),
+                    Error = row.Error,
                 };
                 foreach (RecipientRow r in recipientRows[row.OfferId])
                 {
@@ -289,6 +292,7 @@ public sealed class OfferService(
         var offer = new Offer(Guid.NewGuid().ToString("N"), now, now + settings.Current.OfferLifetime, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), OfferState.Open)
         {
             GroupId = groupId,
+            Server = ServerFor(groupId, recipients),
         };
         bool snapshotAll = settings.Current.AlwaysSnapshotBeforeSend;
 
@@ -313,7 +317,7 @@ public sealed class OfferService(
             throw new ArgumentException("Nothing to send: no files and no text.", nameof(prepared));
         }
 
-        foreach (DeviceId recipient in recipients.Distinct())
+        foreach (DeviceId recipient in offer.Server is { } server ? [server] : recipients.Distinct())
         {
             offer.Recipients[recipient] = new Recipient { State = RecipientState.Pending };
         }
@@ -352,9 +356,10 @@ public sealed class OfferService(
     public async Task WithdrawAsync(string offerId)
     {
         DeviceId[] notify;
+        Offer? offer;
         lock (gate)
         {
-            if (!offers.TryGetValue(offerId, out Offer? offer) || offer.State != OfferState.Open)
+            if (!offers.TryGetValue(offerId, out offer) || !(offer.State == OfferState.Open || offer.IsKeptByServer))
             {
                 return;
             }
@@ -365,6 +370,17 @@ public sealed class OfferService(
         }
 
         await SetOfferStateAsync(offerId, OfferState.Withdrawn);
+        if (offer.Server is { } server)
+        {
+            // Taken back from the conversation, the signed recall goes to it instead.
+            if (!offer.Recalled)
+            {
+                await TellWithdrawnAsync(offer, server, CancellationToken.None);
+            }
+
+            return;
+        }
+
         foreach (DeviceId recipient in notify)
         {
             try
@@ -402,14 +418,24 @@ public sealed class OfferService(
 
     /// <summary>
     /// "Xóa khỏi lịch sử" (docs/06-file-transfer.md §12): takes offers out of "Đã gửi". The files sent are the user's
-    /// own and are never touched; an offer still open is withdrawn first, so recipients stop downloading it.
+    /// own and are never touched; an offer still open is withdrawn first, so recipients stop downloading it. One that is on
+    /// a group server stays there for the group, until its time is over.
     /// </summary>
     /// <returns>How many offers were removed.</returns>
     public async Task<int> RemoveAsync(IReadOnlyCollection<string> offerIds)
     {
         foreach (string offerId in offerIds)
         {
-            await WithdrawAsync(offerId);
+            bool open;
+            lock (gate)
+            {
+                open = offers.TryGetValue(offerId, out Offer? offer) && offer.State == OfferState.Open;
+            }
+
+            if (open)
+            {
+                await WithdrawAsync(offerId);
+            }
         }
 
         List<string> removed = [];
@@ -441,11 +467,19 @@ public sealed class OfferService(
     public async Task DeliverPendingAsync(DeviceId? onlyTo, CancellationToken cancellationToken)
     {
         List<(Offer Offer, DeviceId Recipient)> pending;
+        List<Offer> toServer;
         lock (gate)
         {
             pending = [.. offers.Values
-                .Where(o => o.State == OfferState.Open)
+                .Where(o => o.State == OfferState.Open && o.Server is null)
                 .SelectMany(o => o.Recipients.Where(r => r.Value.State == RecipientState.Pending && (onlyTo is null || r.Key == onlyTo)).Select(r => (o, r.Key)))];
+            toServer = [.. offers.Values.Where(o => o.Server is { } server && (onlyTo is null || server == onlyTo) && o.WaitsForServer)];
+        }
+
+        // Going up takes as long as the files are big: the others do not wait for it.
+        foreach (Offer offer in toServer)
+        {
+            _ = DeliverAsync(offer, offer.Server!.Value, cancellationToken);
         }
 
         foreach ((Offer offer, DeviceId recipient) in pending)
@@ -460,7 +494,7 @@ public sealed class OfferService(
         string[] expired;
         lock (gate)
         {
-            expired = [.. offers.Values.Where(o => o.State == OfferState.Open && o.ExpiresAt <= now).Select(o => o.Id)];
+            expired = [.. offers.Values.Where(o => (o.State == OfferState.Open || o.IsKeptByServer) && o.ExpiresAt <= now).Select(o => o.Id)];
             foreach (string id in expired)
             {
                 offers[id].State = OfferState.Expired;
@@ -485,10 +519,15 @@ public sealed class OfferService(
 
         try
         {
-            var manifest = new OfferManifest(
-                offer.Id, offer.CreatedAt, offer.ExpiresAt, offer.Note, offer.TotalBytes,
-                [.. offer.Files.Select(f => new OfferFileEntry(f.FileId, f.RelativePath, f.Size, f.IsDirectory ? null : f.ModifiedAt))],
-                offer.GroupId);
+            if (offer.Server == recipient)
+            {
+                await (offer.State == OfferState.Withdrawn
+                    ? TellWithdrawnAsync(offer, recipient, cancellationToken)
+                    : UploadAsync(offer, recipient, cancellationToken));
+                return;
+            }
+
+            OfferManifest manifest = ManifestOf(offer);
             using HttpResponseMessage response = await client.SendAsync(
                 recipient,
                 b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, "inbox/offers")) { Content = JsonContent.Create(manifest) },
@@ -517,6 +556,11 @@ public sealed class OfferService(
         }
     }
 
+    private static OfferManifest ManifestOf(Offer offer) => new(
+        offer.Id, offer.CreatedAt, offer.ExpiresAt, offer.Note, offer.TotalBytes,
+        [.. offer.Files.Select(f => new OfferFileEntry(f.FileId, f.RelativePath, f.Size, f.IsDirectory ? null : f.ModifiedAt))],
+        offer.GroupId);
+
     // ───────────── Serving (called by the API) ─────────────
 
     internal PeerResponse ServeFile(DeviceId caller, string offerId, string fileId)
@@ -543,10 +587,7 @@ public sealed class OfferService(
         Stream stream;
         try
         {
-            // FileShare.Read: other programs can read but not modify the file while it is being sent.
-            stream = external.Owns(file.ServePath)
-                ? external.OpenRead(file.ServePath)
-                : new FileStream(file.ServePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1024 * 1024, FileOptions.SequentialScan | FileOptions.Asynchronous);
+            stream = Open(file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -613,6 +654,11 @@ public sealed class OfferService(
 
         return PeerResponse.File(new MemoryStream(jpeg, writable: false), "image/jpeg");
     }
+
+    /// <summary>FileShare.Read: other programs can read but not modify the file while it is being sent.</summary>
+    private Stream Open(OfferFile file) => external.Owns(file.ServePath)
+        ? external.OpenRead(file.ServePath)
+        : new FileStream(file.ServePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1024 * 1024, FileOptions.SequentialScan | FileOptions.Asynchronous);
 
     private async Task<byte[]?> MakeThumbnailAsync(OfferFile file)
     {
@@ -850,8 +896,15 @@ public sealed class OfferService(
         await using SqliteConnection connection = await database.OpenAsync(cancellationToken);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
         await connection.ExecuteAsync(
-            "INSERT INTO Offers (OfferId, GroupId, Note, TotalBytes, State, CreatedAt, ExpiresAt) VALUES (@Id, @GroupId, @Note, @TotalBytes, 'open', @createdAt, @expiresAt);",
-            new { offer.Id, offer.GroupId, offer.Note, offer.TotalBytes, createdAt = offer.CreatedAt.ToUnixTimeMilliseconds(), expiresAt = offer.ExpiresAt.ToUnixTimeMilliseconds() },
+            """
+            INSERT INTO Offers (OfferId, GroupId, Note, TotalBytes, State, CreatedAt, ExpiresAt, ServerId)
+            VALUES (@Id, @GroupId, @Note, @TotalBytes, 'open', @createdAt, @expiresAt, @server);
+            """,
+            new
+            {
+                offer.Id, offer.GroupId, offer.Note, offer.TotalBytes, createdAt = offer.CreatedAt.ToUnixTimeMilliseconds(),
+                expiresAt = offer.ExpiresAt.ToUnixTimeMilliseconds(), server = offer.Server?.Value,
+            },
             transaction);
         await connection.ExecuteAsync(
             """
@@ -920,11 +973,29 @@ public sealed class OfferService(
 
         public DateTimeOffset CreatedAt { get; } = createdAt;
 
-        public DateTimeOffset ExpiresAt { get; } = expiresAt;
+        /// <summary>On a group server, when the server deletes it, once it is there.</summary>
+        public DateTimeOffset ExpiresAt { get; set; } = expiresAt;
 
         public string? Note { get; } = note;
 
         public string? GroupId { get; init; }
+
+        /// <summary>The group server it goes to, for the whole group.</summary>
+        public DeviceId? Server { get; init; }
+
+        /// <summary>Why the server did not take it.</summary>
+        public string? Error { get; set; }
+
+        /// <summary>Files that members can still download from the server.</summary>
+        public bool IsKeptByServer => Server is not null && State == OfferState.Done && Files.Count > 0;
+
+        /// <summary>Not up yet, also when it began before a restart; or stopped, and the server does not know.</summary>
+        public bool WaitsForServer => !Recalled && Recipients[Server!.Value].State switch
+        {
+            RecipientState.Pending => State is OfferState.Open or OfferState.Withdrawn,
+            RecipientState.Downloading => State == OfferState.Open,
+            _ => false,
+        };
 
         public OfferState State { get; set; } = state;
 
@@ -944,7 +1015,7 @@ public sealed class OfferService(
             [.. Recipients.Select(r => new SentRecipient(r.Key, r.Value.State, Interlocked.Read(ref r.Value.BytesServed)))],
             GroupId,
             [.. Files.Where(f => !f.IsDirectory).Select(f => f.SnapshotPath ?? f.SourcePath)],
-            Recalled);
+            Recalled, Server, Error);
     }
 
     /// <param name="SnapshotPath">Temporary copy served instead of the original, if any.</param>
@@ -978,6 +1049,10 @@ public sealed class OfferService(
         public long ExpiresAt { get; init; }
 
         public long Recalled { get; init; }
+
+        public string? ServerId { get; init; }
+
+        public string? Error { get; init; }
     }
 
     private sealed class OfferFileRow

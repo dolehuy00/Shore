@@ -29,6 +29,7 @@ public sealed partial class GroupChatService
                 if (timeProvider.GetUtcNow() - purged > PurgeEvery)
                 {
                     await log.PurgeAsync();
+                    await serverFiles.ExpireAsync();
                     purged = timeProvider.GetUtcNow();
                 }
 
@@ -204,7 +205,7 @@ public sealed partial class GroupChatService
                 "SELECT GroupId, ReadUpTo FROM ChatGroupReceipts WHERE AuthorId = @peer;", new { peer = peer.Value })];
             recalls = [.. await connection.QueryAsync<(string, string, byte[], long, long, long)>(
                 """
-                SELECT r.GroupId, r.Id, r.Sig, r.IsOffer, COALESCE(m.SentAt, 0), COALESCE(m.Number, 0) FROM ChatGroupRecalls r
+                SELECT r.GroupId, r.Id, r.Sig, r.IsOffer, COALESCE(m.SentAt, r.SentAt), COALESCE(m.Number, 0) FROM ChatGroupRecalls r
                 LEFT JOIN ChatGroupMessages m ON m.GroupId = r.GroupId AND m.Id = r.Id WHERE r.PeerId = @peer;
                 """,
                 new { peer = peer.Value })];
@@ -344,11 +345,14 @@ public sealed partial class GroupChatService
         foreach (var group in recalls.GroupBy(r => r.GroupId))
         {
             var batch = group.Take(ChatService.MaxRecall).ToList();
-            string[] offerIds = [.. batch.Where(r => r.IsOffer != 0).Select(r => r.Id)];
+            string[] offerIds = [.. batch.Where(r => r.IsOffer != 0 && r.Sig.Length == 0).Select(r => r.Id)];
+            byte[] myKey = engine.Identity.Certificate.PublicKey.ExportSubjectPublicKeyInfo();
+            GroupChatRecall[] serverOffers =
+                [.. batch.Where(r => r.IsOffer != 0 && r.Sig.Length > 0).Select(r => new GroupChatRecall(r.Id, r.Sig, myKey, FromMs(r.SentAt)))];
             var recall = new GroupChatRecallBody(
                 [.. batch.Where(r => r.IsOffer == 0).Select(r => r.Number > 0
-                    ? new GroupChatRecall(r.Id, r.Sig, engine.Identity.Certificate.PublicKey.ExportSubjectPublicKeyInfo(), FromMs(r.SentAt), r.Number)
-                    : new GroupChatRecall(r.Id, r.Sig))], offerIds.Length > 0 ? offerIds : null);
+                    ? new GroupChatRecall(r.Id, r.Sig, myKey, FromMs(r.SentAt), r.Number)
+                    : new GroupChatRecall(r.Id, r.Sig))], offerIds.Length > 0 ? offerIds : null, serverOffers.Length > 0 ? serverOffers : null);
             if ((await PostAsync(peer, $"chat/groups/{group.Key}/recalls", recall, cancellationToken)).Taken is not null)
             {
                 string[] done = [.. batch.Select(r => r.Id)];

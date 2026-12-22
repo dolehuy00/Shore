@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using Shore.Core.Localization;
 using Shore.Desktop.Views;
 using Shore.Engine.Discovery;
+using Shore.Engine.Groups;
 using Shore.Engine.Transfers;
 using Shore.UI.ViewModels;
 
@@ -26,8 +27,12 @@ public sealed partial class InboxViewModel : ObservableObject
     /// <summary>For the offer cards, which ask through their page.</summary>
     internal IDialogs Dialogs => dialogs;
 
-    public InboxViewModel(InboxService inbox, PeerNames names, PeerDirectory directory, TimeProvider timeProvider, IDialogs dialogs)
+    /// <summary>Whether a group server that has files for us can be reached.</summary>
+    internal GroupStore Groups { get; }
+
+    public InboxViewModel(InboxService inbox, PeerNames names, PeerDirectory directory, GroupStore groups, TimeProvider timeProvider, IDialogs dialogs)
     {
+        Groups = groups;
         this.dialogs = dialogs;
         this.inbox = inbox;
         this.names = names;
@@ -428,7 +433,8 @@ public sealed partial class InboxItemViewModel(OfferKey key, InboxViewModel owne
     {
         offer = value;
         DateTimeOffset now = owner.TimeProvider.GetUtcNow();
-        bool senderOnline = owner.Names.IsOnline(value.SenderId);
+        // Whoever has the files: the sender, or the group server.
+        bool sourceOnline = value.Server is null ? owner.Names.IsOnline(value.SenderId) : owner.Groups.CanChat(value.GroupId!);
         bool open = value.ExpiresAt > now;
 
         SenderName = owner.Names.Of(value.SenderId);
@@ -445,7 +451,7 @@ public sealed partial class InboxItemViewModel(OfferKey key, InboxViewModel owne
 
         IsNew = value.State == InboxState.New && open;
         IsDownloading = value.State == InboxState.Downloading;
-        CanDownload = open && senderOnline && value.State is InboxState.New or InboxState.Partial or InboxState.Failed or InboxState.Cancelled;
+        CanDownload = open && sourceOnline && value.State is InboxState.New or InboxState.Partial or InboxState.Failed or InboxState.Cancelled;
         CanPick = CanDownload && value.Files.Count(f => !f.IsDirectory && f.State != InboxFileState.Completed) > 1;
         DownloadText = value.State switch
         {
@@ -473,7 +479,7 @@ public sealed partial class InboxItemViewModel(OfferKey key, InboxViewModel owne
         StatusText = value.State switch
         {
             InboxState.Downloading when value.ReconnectingUntil is { } until =>
-                L.F("Mất kết nối với {0}, đang thử lại (còn {1} giây)…", SenderName, Math.Max(0, (int)(until - now).TotalSeconds)),
+                L.F("Mất kết nối với {0}, đang thử lại (còn {1} giây)…", owner.Names.Of(value.Source), Math.Max(0, (int)(until - now).TotalSeconds)),
             InboxState.Downloading => L.F("Đang tải {0:0}% · {1}/s", Progress, TransferText.Size((long)speed)),
             InboxState.Completed => L.T("Đã nhận"),
             InboxState.Partial => L.F("Đã nhận {0}/{1} file", value.Files.Count(f => !f.IsDirectory && f.State == InboxFileState.Completed), value.Files.Count(f => !f.IsDirectory)),
@@ -481,9 +487,9 @@ public sealed partial class InboxItemViewModel(OfferKey key, InboxViewModel owne
             InboxState.Cancelled => L.T("Đã hủy"),
             InboxState.Declined => L.T("Đã bỏ qua"),
             InboxState.Withdrawn => L.T("Người gửi đã thu hồi"),
-            InboxState.Expired => L.T("Đã hết hạn"),
-            _ when !open => L.T("Đã hết hạn"),
-            _ when !senderOnline => L.F("Người gửi offline · {0}", TransferText.Remaining(value.ExpiresAt - now)),
+            InboxState.Expired => TransferText.Expired(value.Server),
+            _ when !open => TransferText.Expired(value.Server),
+            _ when !sourceOnline => TransferText.SourceOffline(value, now),
             _ => L.F("Mới · {0}", TransferText.Remaining(value.ExpiresAt - now)),
         };
         if (onDisk is { } files && TransferText.Gone(files) is { } gone && value.State is InboxState.Completed or InboxState.Partial)

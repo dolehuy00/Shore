@@ -1,6 +1,6 @@
 # 23 — Máy chủ nhóm, và nhóm P2P không chuyển hộ (G1–G7)
 
-> Trạng thái: **G1–G3 xong** (2026-12-20), **G4 xong** (2026-12-22): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy; tạo và quản trị nhóm trên máy chủ; tin nhắn nhóm đi qua máy chủ (file vẫn đi thẳng). G5–G7 là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
+> Trạng thái: **G1–G3 xong** (2026-12-20), **G4, G5 xong** (2026-12-22): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy; tạo và quản trị nhóm trên máy chủ; tin nhắn và file của nhóm đi qua máy chủ. G6–G7 là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
 
 ## Có nên dựng máy chủ nhóm?
 
@@ -132,6 +132,18 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 - Đề xuất (§9 Q1): gửi file trong nhóm có máy chủ = tải lên máy chủ một lần; thành viên tải từ máy chủ, dùng lại Range / ETag / nối lại 60 giây ([06](06-file-transfer.md)). Máy chủ kiểm thành viên ở mỗi lần tải, nên người bị loại mất quyền ngay.
 - Máy chủ giữ file theo thời hạn và hạn mức của nhóm (GPO); hết hạn thì thẻ thành "File đã hết hạn trên máy chủ". Người vào sau thấy và tải được file còn hạn.
 - File đã tải về máy người nhận vẫn là của họ, vĩnh viễn ([Q6/Q8](open-questions.md)).
+- Đã làm ở G5 (2026-12-22):
+  - **Tải lên**: máy gửi **đẩy** file lên theo khúc 2 MiB, không phải máy chủ kéo về, nên máy gửi chỉ cần gọi được máy chủ. Mỗi khúc nói bắt đầu từ byte nào; máy chủ trả lời đang có tới đâu, nên đứt ở đâu thì đi tiếp từ đó. Máy chủ khởi động lại thì file đang dở tải lại từ đầu, file đã xong giữ nguyên. Máy chủ offline thì offer nằm "chờ máy chủ nhóm" và tự đi khi máy chủ online lại.
+  - **Danh sách có chữ ký** (`GroupOfferBody`, mục đích `shore-group-offer/1`): tải xong, tác giả ký tên file, cỡ, SHA-256 của từng file cùng lời nhắn. Máy chủ so với thứ đã nhận rồi mới báo cho nhóm; thành viên kiểm chữ ký và kiểm file tải về theo mã băm **tác giả ký**, không theo lời máy chủ. Máy chủ không giả hay sửa được file mà không lộ.
+  - **Tới thành viên**: mục `offer` trong nhật ký nhóm (§5.3), nên người vắng hay vào sau đều thấy thẻ file. Tải bằng luồng có sẵn (Range, ETag, nối lại 60 giây) nhưng từ máy chủ; người gửi tắt máy vẫn tải được. File có trước lúc vào nhóm thì không báo và không tự tải. Bản nhỏ của ảnh do máy gửi làm, máy chủ không giải mã gì.
+  - **Kiểm thành viên ở mỗi lần gọi** (tải, bản nhỏ, từng khúc tải lên). Người bị loại nhận `403` từ lần gọi tiếp theo; lần tải đang chạy dở thì chạy hết.
+  - **Tác giả thấy**: "đang tải lên máy chủ 45%" → "đã lên máy chủ" → "2/5 đã nhận". Bị từ chối thì thẻ nói lý do (đủ hạn mức, ổ đĩa đầy, file gốc đã đổi) và không tự thử lại.
+  - **Ngừng chia sẻ** và **Thu hồi** xóa file trên máy chủ. Thu hồi có chữ ký của tác giả. "Xóa khỏi lịch sử" ở máy gửi không xóa file đã lên máy chủ.
+  - **Thời hạn, hạn mức**: GPO `GroupServerFileDays` (mặc định 7 ngày, tính từ lúc lên xong) và `GroupServerFileQuotaGB` (mặc định 20 GB **mỗi nhóm**). Không vừa hạn mức thì từ chối file mới, không xóa file cũ. Máy chủ luôn chừa 1 GB ổ đĩa. Hết hạn là không tải được nữa ngay lúc đó; dọn ổ đĩa mỗi giờ.
+  - **Gửi cho vài người** trong nhóm (trang Nhóm, bỏ chọn bớt người) vẫn đi thẳng tới từng người như nhóm P2P: máy chủ chỉ nhận file cho cả nhóm.
+  - Nơi lưu: `group-files\{nhóm}\{offer}\` trong thư mục dữ liệu máy chủ, tên file là số thứ tự. Đóng nhóm thì xóa cả thư mục nhóm.
+  - Hạn chế: máy chủ có thể **giấu** một thẻ file mà không ai biết (file không có số đếm như tin). "Đã nhận" không có chữ ký. Báo ngừng chia sẻ (khác với thu hồi) cũng không có chữ ký. `GroupServerMessageDays` ngắn hơn `GroupServerFileDays` thì thẻ file mất theo tin với người chưa nhận.
+  - Tốc độ tải lên đo trong một tiến trình, bản Debug: 82–97 MB/s mỗi file qua Kestrel (máy chủ và PC dùng), 145 MB/s qua MiniHttpServer; đo cả luồng qua Kestrel khi máy gửi đồng thời băm file chỉ được 53 MB/s. Phải đo lại trên hai máy thật ở G6.
 
 ### 5.5 Máy chủ tắt
 
@@ -161,8 +173,8 @@ Nhóm P2P giữ là P2P. Muốn lên máy chủ thì tạo nhóm mới trên má
 | **G2** ✅ (2026-12-20) | `Shore.Server`: chạy Engine không giao diện, Windows Service; GPO `GroupServerAddresses`, cap `group-server`; Chẩn đoán hiện trạng thái máy chủ | Không |
 | **G3** ✅ (2026-12-20) | Nhóm có máy chủ: tạo, lệnh chủ nhóm ký, chủ nhóm phụ, danh sách do máy chủ ký, long-poll; giao diện PC và điện thoại; ô soạn khóa tới G4 | G2 |
 | **G4** ✅ (2026-12-22) | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
-| **G5** | File qua máy chủ: tải lên, tải về, hạn và hạn mức, người vào sau thấy file còn hạn | G3; §9 Q1 |
-| **G6** | Thử thật: máy chủ là laptop (cài MSI), PC + OPPO + Nubia; tắt máy chủ giữa chừng; một điện thoại offline qua đêm; loại người khi chủ nhóm offline; file lớn khi người gửi đã tắt máy | G4, G5 |
+| **G5** ✅ (2026-12-22) | File qua máy chủ: tải lên, tải về, hạn và hạn mức, người vào sau thấy file còn hạn; danh sách file có chữ ký | G3; §9 Q1 |
+| **G6** | Thử thật: máy chủ là laptop (cài MSI), PC + OPPO + Nubia; tắt máy chủ giữa chừng; một điện thoại offline qua đêm; loại người khi chủ nhóm offline; file lớn khi người gửi đã tắt máy; đo tốc độ tải lên qua dây 1 Gbps | G4, G5 |
 | **G7** | Mã hóa đầu-cuối cho nhóm có máy chủ: khóa nhóm, xoay khóa khi có người rời hay bị loại, người mới nhận khóa cho phần lịch sử được thấy; máy chủ chỉ giữ bản mã. Thiết kế riêng trước khi làm (§9 Q4) | G6 |
 
 G1 độc lập, làm trước được.

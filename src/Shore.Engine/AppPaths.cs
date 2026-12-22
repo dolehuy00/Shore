@@ -45,6 +45,9 @@ public sealed class AppPaths
     /// <summary>Voice messages sent and received, one Ogg Opus file each (docs/15-chat.md §3).</summary>
     public string ChatVoiceDirectory => Path.Combine(DataDirectory, "chat", "voice");
 
+    /// <summary>On a group server: files it keeps for groups, a folder for each group and in it one for each offer.</summary>
+    public string GroupFilesDirectory => Path.Combine(DataDirectory, "group-files");
+
     public static AppPaths ForCurrentUser()
     {
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

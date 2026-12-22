@@ -29,9 +29,9 @@ public enum GroupLogResult
 /// </summary>
 public sealed class GroupServerLog : IDisposable
 {
-    /// <summary>Entries and voice bytes in one answer: well within what a member takes at once.</summary>
+    /// <summary>Entries, and voice bytes and file lists, in one answer: well within what a member takes at once.</summary>
     private const int MaxEntries = 200;
-    private const long MaxAudio = 6 * 1024 * 1024;
+    private const long MaxBytes = 6 * 1024 * 1024;
 
     private readonly SqliteDatabase database;
     private readonly SettingsService settings;
@@ -223,6 +223,80 @@ public sealed class GroupServerLog : IDisposable
         Added?.Invoke(this, groupId);
     }
 
+    /// <summary>Files of <paramref name="author"/> that the server has whole now (<see cref="GroupServerFiles"/>). Once, however often it is told.</summary>
+    internal async Task AddOfferAsync(string groupId, DeviceId author, GroupOfferBody offer)
+    {
+        using (await LockAsync())
+        {
+            await using SqliteConnection connection = await database.OpenAsync();
+            if (await KindsAboutAsync(connection, groupId, offer.OfferId) is { Count: > 0 })
+            {
+                return;
+            }
+
+            await AppendAsync(connection, groupId, GroupFeedKinds.Offer, author, offer.OfferId, offer);
+        }
+
+        Added?.Invoke(this, groupId);
+    }
+
+    /// <summary>Files members were told of are gone before their time: stopped, or with <paramref name="recall"/> taken back.</summary>
+    internal async Task RemoveOfferAsync(string groupId, DeviceId author, string offerId, GroupChatRecall? recall)
+    {
+        using (await LockAsync())
+        {
+            await using SqliteConnection connection = await database.OpenAsync();
+            List<string> about = await KindsAboutAsync(connection, groupId, offerId);
+            if (about.Count == 0 || about.Contains(GroupFeedKinds.OfferRecall) || (recall is null && about.Contains(GroupFeedKinds.Withdrawn)))
+            {
+                return;
+            }
+
+            await connection.ExecuteAsync("DELETE FROM ServerChatLog WHERE GroupId = @groupId AND MessageId = @about;", new { groupId, about = About(offerId) });
+            await AppendAsync(connection, groupId, recall is null ? GroupFeedKinds.Withdrawn : GroupFeedKinds.OfferRecall, author, offerId, recall);
+        }
+
+        Added?.Invoke(this, groupId);
+    }
+
+    /// <summary>"Đã nhận" on files: <paramref name="member"/> has them all, for their author to know.</summary>
+    internal async Task TakenAsync(string groupId, DeviceId author, DeviceId member, string offerId)
+    {
+        using (await LockAsync())
+        {
+            await using SqliteConnection connection = await database.OpenAsync();
+            if (!(await KindsAboutAsync(connection, groupId, offerId)).Contains(GroupFeedKinds.Offer)
+                || await connection.ExecuteScalarAsync<long>(
+                    "SELECT COUNT(*) FROM ServerChatLog WHERE GroupId = @groupId AND MessageId = @about AND Kind = 'taken' AND AuthorId = @member;",
+                    new { groupId, about = About(offerId), member = member.Value }) > 0)
+            {
+                return;
+            }
+
+            await AppendAsync(connection, groupId, GroupFeedKinds.Taken, member, offerId, null, author);
+        }
+
+        Added?.Invoke(this, groupId);
+    }
+
+    private static async Task<List<string>> KindsAboutAsync(SqliteConnection connection, string groupId, string offerId) =>
+        [.. await connection.QueryAsync<string>(
+            "SELECT Kind FROM ServerChatLog WHERE GroupId = @groupId AND MessageId = @about;", new { groupId, about = About(offerId) })];
+
+    /// <summary>The MessageId of what is about files. Apart from messages': an author picks the ids, and may pick another's.</summary>
+    private static string About(string offerId) => ChatReplies.OfferPrefix + offerId;
+
+    /// <summary>One entry about files.</summary>
+    private async Task AppendAsync(
+        SqliteConnection connection, string groupId, string kind, DeviceId author, string offerId, object? body, DeviceId? target = null)
+    {
+        LogState log = await StateAsync(connection, groupId);
+        await using DbTransaction transaction = await connection.BeginTransactionAsync();
+        long seq = await AppendAsync(connection, transaction, groupId, log.Last + 1, kind, author, About(offerId), body, target: target?.Value);
+        await transaction.CommitAsync();
+        log.Took(seq, target);
+    }
+
     /// <summary>Someone joins, maybe again: what is here now was written before.</summary>
     internal async Task JoinedAsync(string groupId, DeviceId member)
     {
@@ -293,16 +367,16 @@ public sealed class GroupServerLog : IDisposable
             long floor = group.NewFromJoin ? Math.Max(log.Purged, from) : log.Purged;
             List<GroupFeedEntry> entries = [];
             long next = log.Last;
-            long audio = 0;
+            long bytes = 0;
             bool more = false;
             await foreach (EntryRow row in connection.QueryUnbufferedAsync<EntryRow>(
                 """
-                SELECT Seq, Kind, AuthorId, Body, Audio, UpTo FROM ServerChatLog
+                SELECT Seq, Kind, AuthorId, MessageId, Body, Audio, UpTo FROM ServerChatLog
                 WHERE GroupId = @Id AND Seq > @start AND (TargetId IS NULL OR TargetId = @member) ORDER BY Seq;
                 """,
                 new { group.Id, start = Math.Max(Math.Min(after, log.Last), floor), member = member.Value }))
             {
-                if (entries.Count == MaxEntries || audio > MaxAudio)
+                if (entries.Count == MaxEntries || bytes > MaxBytes)
                 {
                     next = entries[^1].Seq;
                     more = true;
@@ -311,7 +385,7 @@ public sealed class GroupServerLog : IDisposable
 
                 // Their own voice message they have: only its place is news.
                 byte[]? recording = row.AuthorId == member.Value ? null : row.Audio;
-                audio += recording?.Length ?? 0;
+                bytes += (recording?.Length ?? 0) + (row.Body?.Length ?? 0);
                 entries.Add(row.ToEntry(recording));
             }
 
@@ -545,6 +619,8 @@ public sealed class GroupServerLog : IDisposable
 
         public string AuthorId { get; init; } = "";
 
+        public string? MessageId { get; init; }
+
         public string? Body { get; init; }
 
         public byte[]? Audio { get; init; }
@@ -555,7 +631,9 @@ public sealed class GroupServerLog : IDisposable
         {
             GroupFeedKinds.Message => new(Seq, Kind, AuthorId, Message: Read<GroupChatMessageBody>(Body!) with { Audio = audio }),
             GroupFeedKinds.Edit => new(Seq, Kind, AuthorId, Edit: Read<GroupChatEditBody>(Body!)),
-            GroupFeedKinds.Recall => new(Seq, Kind, AuthorId, Recall: Read<GroupChatRecall>(Body!)),
+            GroupFeedKinds.Offer => new(Seq, Kind, AuthorId, Offer: Read<GroupOfferBody>(Body!)),
+            GroupFeedKinds.Withdrawn or GroupFeedKinds.Taken => new(Seq, Kind, AuthorId, OfferId: MessageId![ChatReplies.OfferPrefix.Length..]),
+            GroupFeedKinds.Recall or GroupFeedKinds.OfferRecall => new(Seq, Kind, AuthorId, Recall: Read<GroupChatRecall>(Body!)),
             GroupFeedKinds.Reaction => new(Seq, Kind, AuthorId, Reaction: Read<ChatReactionBody>(Body!)),
             _ => new(Seq, Kind, AuthorId, UpTo: UpTo),
         };

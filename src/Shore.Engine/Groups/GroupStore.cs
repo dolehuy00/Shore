@@ -415,6 +415,7 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
             DELETE FROM ServerChatGroups WHERE GroupId = @groupId;
             DELETE FROM ServerChatAuthors WHERE GroupId = @groupId;
             DELETE FROM ServerChatMembers WHERE GroupId = @groupId;
+            DELETE FROM ServerOffers WHERE GroupId = @groupId;
             DELETE FROM Groups WHERE GroupId = @groupId;
             """,
             new { groupId });

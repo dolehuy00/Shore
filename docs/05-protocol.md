@@ -212,12 +212,24 @@ Giữa các thành viên một nhóm, theo danh sách thành viên của máy đ
 | POST | `/chat/groups/{groupId}/receipts` | Thành viên | `{ readUpTo }`: máy gọi đã đọc tin **của máy này** trong nhóm tới `id` đó → `204`. Chỉ gửi cho tác giả |
 | POST | `/chat/groups/{groupId}/recalls` | Thành viên | `{ recalls: [{ id, sig }] }`, 1–500 lệnh thu hồi do tác giả (người gọi) ký (kèm `sentAt` của tin) → `204`. Tin đó thành `recalled`; lệnh ký sai hay tin không phải của người gọi thì bỏ qua |
 
-**Nhóm trên máy chủ nhóm** (G4, [23 §5.3](23-group-server.md)): `messages`, `edits`, `recalls`, `reactions` gửi tới **máy chủ**, không tới thành viên (thành viên trả `404`, trừ thu hồi file trong `recalls.offers`). `messages` thêm `number` (≥ 1, được ký); số không lớn hơn số máy chủ đang có thì `409` `number_taken`. `recalls` thêm `key`, `sentAt`, `number`; `reactions` thêm `key`, `sig`. `receipts` không dùng. Trên máy chủ có thêm:
+**Nhóm trên máy chủ nhóm** (G4, [23 §5.3](23-group-server.md)): `messages`, `edits`, `recalls`, `reactions` gửi tới **máy chủ**, không tới thành viên (thành viên trả `404`, trừ thu hồi trong `recalls.offers` của file gửi thẳng cho vài người). `messages` thêm `number` (≥ 1, được ký); số không lớn hơn số máy chủ đang có thì `409` `number_taken`. `recalls` thêm `key`, `sentAt`, `number`; `reactions` thêm `key`, `sig`. `receipts` không dùng. Trên máy chủ có thêm:
 
 | Method | Path | Quyền | Mô tả |
 |---|---|---|---|
-| GET | `/chat/groups/{groupId}/feed?after=` | Thành viên | Nhật ký sau mốc đó → `{ entries: [{ seq, kind, author, message?, edit?, recall?, reaction?, upTo? }], next, more, floor, joined, number }`. `next`: mốc cho lần sau; `floor`: tới đó máy chủ không còn giữ hay không cho xem; `joined`: tới đó là trước khi người gọi vào nhóm; `number`: số tin mới nhất của người gọi. Tối đa 200 mục, khoảng 6 MB âm thanh |
+| GET | `/chat/groups/{groupId}/feed?after=` | Thành viên | Nhật ký sau mốc đó → `{ entries: [{ seq, kind, author, message?, edit?, recall?, reaction?, upTo?, offer?, offerId? }], next, more, floor, joined, number }`. `next`: mốc cho lần sau; `floor`: tới đó máy chủ không còn giữ hay không cho xem; `joined`: tới đó là trước khi người gọi vào nhóm; `number`: số tin mới nhất của người gọi. Tối đa 200 mục, khoảng 6 MB nội dung |
 | POST | `/chat/groups/{groupId}/read` | Thành viên | `{ seq }`: đã đọc nhật ký tới đó → `204` |
+
+File gửi cho cả nhóm (G5, [23 §5.4](23-group-server.md)) cũng lên máy chủ; mỗi lần gọi máy chủ kiểm người gọi đang là thành viên:
+
+| Method | Path | Quyền | Mô tả |
+|---|---|---|---|
+| POST | `/inbox/offers` | Thành viên | Offer có `groupId` của nhóm trên máy chủ → `200 { done, expiresAt?, received? }`; `received`: mỗi file đã có bao nhiêu byte. Gọi lại để tải tiếp. `507` `quota_exceeded` \| `server_full`; `410` khi máy chủ đã xóa |
+| POST | `/offers/{offerId}/files/{fileId}/parts?at=` | Tác giả | Thân là tối đa 2 MiB từ byte `at` → `{ received }`. `at` không đúng chỗ đang có thì không ghi gì, `received` nói chỗ đúng |
+| POST | `/offers/{offerId}/files/{fileId}/thumbnail` | Tác giả | Bản nhỏ của ảnh, tối đa 1 MiB → `204` |
+| POST | `/offers/{offerId}/signed` | Tác giả | `{ offerId, createdAt, note, files: [{ fileId, relativePath, size, modifiedAt, sha256 }], key, sig }` → `{ done: true, expiresAt }`. `409` `busy` khi còn thiếu, `409` `hash_mismatch` khi khác thứ đã nhận (offer bị xóa) |
+| GET | `/offers/{offerId}/files/{fileId}` | Thành viên | Như §4.3; `410` khi hết hạn hay đã ngừng. Không có `/hash`: mã băm nằm trong danh sách đã ký |
+
+Nhật ký thêm `kind`: `offer` (danh sách đã ký, kèm `expiresAt`), `withdrawn` (`offerId`), `offer-recall` (`recall`, có chữ ký), `taken` (`offerId`, chỉ cho tác giả: `author` đã tải đủ). Thu hồi gửi lên ở `recalls.serverOffers`.
 
 `GET /groups/{groupId}/state` thêm tham số `chat={mốc}`; trả lời thêm `chat: true` khi nhật ký có mục mới (nếu chỉ có vậy thì `members` rỗng) và `newFromJoin`. Lệnh `history` (`text`: `all` | `join`) đổi `newFromJoin`.
 

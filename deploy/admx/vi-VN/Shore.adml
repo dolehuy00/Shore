@@ -72,6 +72,14 @@ Bật: người dùng không đổi được danh sách.</string>
       <string id="GroupServerMessageDays_Help">Trên máy chủ nhóm, tin nhắn nhóm cũ hơn số ngày này bị xóa khỏi máy chủ. Thành viên vẫn giữ tin đã nhận; người vắng lâu hơn thế, hoặc vào nhóm sau, không còn nhận được các tin đó.
 
 Không cấu hình thì máy chủ nhóm giữ tin vĩnh viễn. Không ảnh hưởng tới máy khác.</string>
+      <string id="GroupServerFileDays">Máy chủ nhóm giữ file bao lâu</string>
+      <string id="GroupServerFileDays_Help">Trên máy chủ nhóm, file gửi vào nhóm bị xóa sau khi tới máy chủ số ngày này. Thành viên vẫn giữ file đã tải về. Đổi chính sách thì áp dụng cho file tới từ lúc đó.
+
+Không cấu hình thì giữ 7 ngày. Không ảnh hưởng tới máy khác.</string>
+      <string id="GroupServerFileQuotaGB">Máy chủ nhóm giữ bao nhiêu file cho mỗi nhóm</string>
+      <string id="GroupServerFileQuotaGB_Help">Trên máy chủ nhóm, file của một nhóm chiếm tối đa số gigabyte này cùng lúc. File không vừa thì bị từ chối và người gửi được báo; máy chủ không xóa file cũ để lấy chỗ.
+
+Không cấu hình thì giới hạn là 20 GB mỗi nhóm. Không ảnh hưởng tới máy khác.</string>
       <string id="GroupServerAddresses">Máy chủ nhóm</string>
       <string id="GroupServerAddresses_Help">Các máy chủ nhóm mà mọi máy biết, mỗi dòng một máy: tên máy hoặc địa chỉ IP, có thể kèm ":cổng" (cổng HTTPS của máy chủ nhóm, mặc định 47472).
 
@@ -105,6 +113,12 @@ Tắt hoặc không cấu hình: mặc định UDP 47470 và TCP 47471. Rule fir
       </presentation>
       <presentation id="GroupServerMessageDays">
         <decimalTextBox refId="GroupServerMessageDays" defaultValue="365">Số ngày:</decimalTextBox>
+      </presentation>
+      <presentation id="GroupServerFileDays">
+        <decimalTextBox refId="GroupServerFileDays" defaultValue="7">Số ngày:</decimalTextBox>
+      </presentation>
+      <presentation id="GroupServerFileQuotaGB">
+        <decimalTextBox refId="GroupServerFileQuotaGB" defaultValue="20">Số gigabyte mỗi nhóm:</decimalTextBox>
       </presentation>
       <presentation id="GroupServerAddresses">
         <multiTextBox refId="GroupServerAddresses">Máy chủ nhóm (mỗi dòng một máy):</multiTextBox>

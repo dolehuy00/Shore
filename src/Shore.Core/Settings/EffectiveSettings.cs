@@ -80,6 +80,16 @@ public sealed record EffectiveSettings
     /// <summary>On a group server: how many days it keeps messages (policy <c>GroupServerMessageDays</c>); null, the default, for good.</summary>
     public int? GroupServerMessageDays { get; init; }
 
+    /// <summary>On a group server: how many days it keeps files sent to a group (policy <c>GroupServerFileDays</c>, §9 Q1).</summary>
+    public int GroupServerFileDays { get; init; } = DefaultGroupServerFileDays;
+
+    public const int DefaultGroupServerFileDays = 7;
+
+    /// <summary>On a group server: how much it keeps for one group at once (policy <c>GroupServerFileQuotaGB</c>).</summary>
+    public long GroupServerFileQuotaBytes { get; init; } = (long)DefaultGroupServerFileQuotaGb << 30;
+
+    public const int DefaultGroupServerFileQuotaGb = 20;
+
     public IReadOnlyList<string> ProbeSubnets { get; init; } = [];
 
     /// <summary>False when IT turned groups off (policy <c>DisableGroups</c>).</summary>

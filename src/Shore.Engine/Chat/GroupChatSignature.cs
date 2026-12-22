@@ -37,6 +37,7 @@ internal static class GroupChatSignature
     private const string EditPurpose = "shore-group-edit/1";
     private const string EditPurpose2 = "shore-group-edit/2";
     private const string ReactionPurpose = "shore-group-reaction/1";
+    private const string OfferPurpose = "shore-group-offer/1";
     private const string RosterPurpose = "shore-group-roster/1";
 
     /// <summary>A member list with owners (a group on a group server): a different purpose, so neither passes for the other.</summary>
@@ -63,6 +64,18 @@ internal static class GroupChatSignature
 
     public static bool VerifyReaction(string groupId, DeviceId reactor, ChatReactionBody reaction) =>
         reaction is { Key.Length: > 0, Sig.Length: > 0 } && Verify(reaction.Key, reaction.Sig, reactor, ReactionBytes(groupId, reactor, reaction));
+
+    /// <summary>
+    /// Signs files sent through a group server, each with its hash (docs/23-group-server.md §5.4): neither the server nor
+    /// its disk can change them unseen.
+    /// </summary>
+    public static byte[] SignOffer(ECDsa key, string groupId, DeviceId author, GroupOfferBody offer) =>
+        key.SignData(OfferBytes(groupId, author, offer), HashAlgorithmName.SHA256);
+
+    public static bool VerifyOffer(string groupId, DeviceId author, GroupOfferBody offer) =>
+        offer is { OfferId: not null, Key.Length: > 0, Sig.Length: > 0, Files: not null }
+        && offer.Files.All(f => f is { FileId: not null, RelativePath: not null })
+        && Verify(offer.Key, offer.Sig, author, OfferBytes(groupId, author, offer));
 
     /// <summary>
     /// Signs new words for a text message (docs/18-chat-extras.md §5): with everything else its own signature covers, so
@@ -172,6 +185,28 @@ internal static class GroupChatSignature
         if (number > 0)
         {
             Write(stream, number);
+        }
+
+        return stream.ToArray();
+    }
+
+    private static byte[] OfferBytes(string groupId, DeviceId author, GroupOfferBody offer)
+    {
+        using var stream = new MemoryStream();
+        Write(stream, OfferPurpose);
+        Write(stream, groupId);
+        Write(stream, offer.OfferId);
+        Write(stream, author.Value);
+        Write(stream, offer.CreatedAt.ToUnixTimeMilliseconds());
+        Write(stream, offer.Note ?? "");
+        Write(stream, (long)offer.Files.Count);
+        foreach (GroupOfferFile file in offer.Files)
+        {
+            Write(stream, file.FileId);
+            Write(stream, file.RelativePath);
+            Write(stream, file.Size);
+            Write(stream, file.ModifiedAt?.ToUnixTimeMilliseconds() ?? 0L);
+            Write(stream, file.Sha256 ?? "");
         }
 
         return stream.ToArray();

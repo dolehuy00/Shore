@@ -82,6 +82,8 @@ public class TransferTextTests
     public void Times_left_and_ago_read_as_people_say_them()
     {
         Assert.Equal("hết hạn", TransferText.Remaining(TimeSpan.Zero));
+        Assert.Equal("còn 6 ngày", TransferText.Remaining(TimeSpan.FromDays(6.9)));
+        Assert.Equal("còn 47 giờ", TransferText.Remaining(TimeSpan.FromHours(47.5)));
         Assert.Equal("còn 2 giờ", TransferText.Remaining(TimeSpan.FromMinutes(150)));
         Assert.Equal("còn 5 phút", TransferText.Remaining(TimeSpan.FromMinutes(5.5)));
         Assert.Equal("sắp hết hạn", TransferText.Remaining(TimeSpan.FromSeconds(30)));

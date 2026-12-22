@@ -106,6 +106,7 @@ public sealed partial class GroupChatService : BackgroundService
     private readonly InboxService inbox;
     private readonly UsageStatsService usage;
     private readonly GroupServerLog log;
+    private readonly GroupServerFiles serverFiles;
     private readonly TimeProvider timeProvider;
     private readonly ILogger<GroupChatService> logger;
 
@@ -123,6 +124,7 @@ public sealed partial class GroupChatService : BackgroundService
         InboxService inbox,
         UsageStatsService usage,
         GroupServerLog log,
+        GroupServerFiles serverFiles,
         TimeProvider timeProvider,
         ILogger<GroupChatService> logger)
     {
@@ -139,6 +141,7 @@ public sealed partial class GroupChatService : BackgroundService
         this.inbox = inbox;
         this.usage = usage;
         this.log = log;
+        this.serverFiles = serverFiles;
         this.timeProvider = timeProvider;
         this.logger = logger;
     }
@@ -332,20 +335,25 @@ public sealed partial class GroupChatService : BackgroundService
     public async Task<bool> RecallOfferAsync(string groupId, string offerId, CancellationToken cancellationToken)
     {
         if (offers.GetOffers().FirstOrDefault(o => o.OfferId == offerId) is not { Recalled: false } offer || offer.GroupId != groupId
-            || (timeProvider.GetUtcNow() - offer.CreatedAt > ChatService.RecallWindow && offer.Recipients.Any(r => r.State != RecipientState.Pending)))
+            || (timeProvider.GetUtcNow() - offer.CreatedAt > ChatService.RecallWindow && !offer.ReachedNobody))
         {
             return false;
         }
 
         await offers.RecallAsync(offerId);
+        // On a group server, signed: it passes the recall on.
+        IReadOnlyList<DeviceId> tell = offer.Server is { } server ? [server] : [.. offer.Recipients.Select(r => r.DeviceId)];
+        long sentAt = offer.CreatedAt.ToUnixTimeMilliseconds();
+        using ECDsa key = engine.Identity.Certificate.GetECDsaPrivateKey()!;
+        byte[] sig = offer.Server is null ? [] : GroupChatSignature.SignRecall(key, groupId, offerId, engine.Identity.DeviceId, sentAt);
         await WriteAsync(
-            "INSERT OR IGNORE INTO ChatGroupRecalls (GroupId, PeerId, Id, Sig, IsOffer) VALUES (@groupId, @peer, @offerId, @noSig, 1);",
-            offer.Recipients.Select(r => new { groupId, peer = r.DeviceId.Value, offerId, noSig = Array.Empty<byte>() }),
+            "INSERT OR IGNORE INTO ChatGroupRecalls (GroupId, PeerId, Id, Sig, IsOffer, SentAt) VALUES (@groupId, @peer, @offerId, @sig, 1, @sentAt);",
+            tell.Select(peer => new { groupId, peer = peer.Value, offerId, sig, sentAt }),
             cancellationToken);
         Changed?.Invoke(this, groupId);
-        foreach (SentRecipient recipient in offer.Recipients)
+        foreach (DeviceId peer in tell)
         {
-            Kick(recipient.DeviceId);
+            Kick(peer);
         }
 
         return true;

@@ -75,6 +75,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ChatService>();
         services.AddHostedService(sp => sp.GetRequiredService<ChatService>());
         services.AddSingleton<GroupServerLog>();
+        services.AddSingleton<GroupServerFiles>();
         services.AddSingleton<GroupChatService>();
         services.AddHostedService(sp => sp.GetRequiredService<GroupChatService>());
 

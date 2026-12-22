@@ -72,6 +72,14 @@ If enabled, users cannot change the list.</string>
       <string id="GroupServerMessageDays_Help">On a group server, group messages older than this many days are deleted from it. Members keep what they already have; someone who was away longer, or joins later, no longer gets them.
 
 If you do not configure this policy, a group server keeps messages for good. It has no effect on other computers.</string>
+      <string id="GroupServerFileDays">How long a group server keeps files</string>
+      <string id="GroupServerFileDays_Help">On a group server, files sent to a group are deleted this many days after they arrive. Members keep what they already downloaded. A change applies to files that arrive from then on.
+
+If you do not configure this policy, files are kept for 7 days. It has no effect on other computers.</string>
+      <string id="GroupServerFileQuotaGB">How much a group server keeps for each group</string>
+      <string id="GroupServerFileQuotaGB_Help">On a group server, the files of one group take at most this many gigabytes at once. Files that do not fit are refused, and their sender is told; nothing older is deleted to make room.
+
+If you do not configure this policy, the limit is 20 GB for each group. It has no effect on other computers.</string>
       <string id="GroupServerAddresses">Group servers</string>
       <string id="GroupServerAddresses_Help">Group servers every client knows, one per line: a host name or IP address, optionally followed by ":port" (HTTPS port of the group server, default 47472).
 
@@ -105,6 +113,12 @@ If disabled or not configured, the defaults are UDP 47470 and TCP 47471. The fir
       </presentation>
       <presentation id="GroupServerMessageDays">
         <decimalTextBox refId="GroupServerMessageDays" defaultValue="365">Days:</decimalTextBox>
+      </presentation>
+      <presentation id="GroupServerFileDays">
+        <decimalTextBox refId="GroupServerFileDays" defaultValue="7">Days:</decimalTextBox>
+      </presentation>
+      <presentation id="GroupServerFileQuotaGB">
+        <decimalTextBox refId="GroupServerFileQuotaGB" defaultValue="20">Gigabytes for each group:</decimalTextBox>
       </presentation>
       <presentation id="GroupServerAddresses">
         <multiTextBox refId="GroupServerAddresses">Group servers (one per line):</multiTextBox>

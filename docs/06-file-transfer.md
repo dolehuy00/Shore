@@ -23,6 +23,7 @@ Offer (thuộc người gửi)
 - Offer **mở** cho đến khi: người gửi **thu hồi**, hoặc **hết hạn** (mặc định 24 giờ, đổi trong Cài đặt), hoặc **mọi người nhận đã xong/từ chối**.
 - Offer được lưu trong DB của người gửi. App khởi động lại thì offer vẫn mở (nếu chưa hết hạn).
 - Khi Offer còn mở, người nhận chỉ tải được lúc **người gửi đang online**. Người gửi offline thì Hộp nhận hiện *"Người gửi offline"*.
+- File gửi cho cả một nhóm trên máy chủ nhóm thì khác: tải lên máy chủ một lần, thành viên tải từ đó, người gửi tắt máy vẫn được ([23 §5.4](23-group-server.md)).
 
 ## 3. Luồng
 

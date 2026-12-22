@@ -81,9 +81,9 @@ public sealed class InboxService(
         await connection.ExecuteAsync("UPDATE InboxOffers SET State = 'failed' WHERE State = 'downloading';");
 
         var offerRows = await connection.QueryAsync<InboxOfferRow>(
-            "SELECT SenderId, OfferId, Note, TotalBytes, ReceivedAt, SentAt, ExpiresAt, State, Recalled, ChatPicture, GroupId FROM InboxOffers WHERE ReceivedAt >= @since;", new { since });
+            "SELECT SenderId, OfferId, Note, TotalBytes, ReceivedAt, SentAt, ExpiresAt, State, Recalled, ChatPicture, GroupId, ServerId FROM InboxOffers WHERE ReceivedAt >= @since;", new { since });
         var fileRows = (await connection.QueryAsync<InboxFileRow>(
-            "SELECT SenderId, OfferId, FileId, RelativePath, Size, ModifiedAt, State, FinalPath, Error FROM InboxFiles;"))
+            "SELECT SenderId, OfferId, FileId, RelativePath, Size, ModifiedAt, State, FinalPath, Error, Sha256 FROM InboxFiles;"))
             .ToLookup(f => (f.SenderId, f.OfferId));
 
         lock (gate)
@@ -99,6 +99,7 @@ public sealed class InboxService(
                     Recalled = row.Recalled != 0,
                     ChatPicture = row.ChatPicture != 0,
                     GroupId = row.GroupId,
+                    Server = row.ServerId is null ? null : DeviceId.Parse(row.ServerId),
                 };
                 foreach (InboxFileRow file in fileRows[(row.SenderId, row.OfferId)])
                 {
@@ -111,6 +112,7 @@ public sealed class InboxService(
                             FinalPath = file.FinalPath,
                             Error = file.Error,
                             BytesReceived = file.State == "completed" ? file.Size : 0,
+                            SignedSha256 = row.ServerId is null ? null : file.Sha256,
                         });
                     }
                 }
@@ -179,9 +181,10 @@ public sealed class InboxService(
 
     public async Task DeclineAsync(OfferKey key)
     {
+        Item? item;
         lock (gate)
         {
-            if (!items.TryGetValue(key, out Item? item) || item.State != InboxState.New)
+            if (!items.TryGetValue(key, out item) || item.State != InboxState.New)
             {
                 return;
             }
@@ -191,7 +194,7 @@ public sealed class InboxService(
 
         await SaveOfferStateAsync(key, InboxState.Declined);
         AuditDeclined(key);
-        await SendReceiptAsync(key, ReceiptStatus.Declined);
+        await SendReceiptAsync(item, ReceiptStatus.Declined);
     }
 
     /// <summary>
@@ -230,7 +233,7 @@ public sealed class InboxService(
             if (item.State == InboxState.New && item.ExpiresAt > timeProvider.GetUtcNow())
             {
                 AuditDeclined(item.Key);
-                _ = SendReceiptAsync(item.Key, ReceiptStatus.Declined);
+                _ = SendReceiptAsync(item, ReceiptStatus.Declined);
             }
 
             if (deleteFiles)
@@ -319,7 +322,17 @@ public sealed class InboxService(
 
     // ───────────── Called by the API ─────────────
 
-    internal async Task<bool> HandleOfferAsync(DeviceId sender, OfferManifest manifest)
+    internal Task<bool> HandleOfferAsync(DeviceId sender, OfferManifest manifest) => TakeOfferAsync(sender, manifest, null, null, history: false);
+
+    /// <summary>
+    /// Files that <paramref name="author"/> sent to the whole group, to download from its group server
+    /// (docs/23-group-server.md §5.4): the author's signed list, which the caller checked, says what each file must hash to.
+    /// </summary>
+    /// <param name="history">Sent before we joined: shown, and neither told of nor downloaded by itself.</param>
+    internal Task HandleServerOfferAsync(DeviceId server, string groupId, DeviceId author, GroupOfferBody offer, bool history) =>
+        TakeOfferAsync(author, offer.ToManifest(groupId), server, offer.Files.Where(f => f.Sha256 is not null).ToDictionary(f => f.FileId, f => f.Sha256!), history);
+
+    private async Task<bool> TakeOfferAsync(DeviceId sender, OfferManifest manifest, DeviceId? server, Dictionary<string, string>? hashes, bool history)
     {
         if (!TryValidate(manifest, out List<FileItem>? files))
         {
@@ -332,10 +345,16 @@ public sealed class InboxService(
         // As for messages: a sender's clock ahead of ours does not put the offer after what comes next.
         var item = new Item(key, manifest.Note, now, manifest.CreatedAt < now ? manifest.CreatedAt : now, manifest.ExpiresAt)
         {
-            State = files.Count == 0 ? InboxState.Completed : InboxState.New,
+            State = files.Count == 0 ? InboxState.Completed : manifest.ExpiresAt <= now ? InboxState.Expired : InboxState.New,
             GroupId = manifest.GroupId,
+            Server = server,
         };
         item.Files.AddRange(files);
+        foreach (FileItem file in files)
+        {
+            file.SignedSha256 = hashes?.GetValueOrDefault(file.FileId);
+        }
+
         lock (gate)
         {
             // Delivery is retried by the sender; the second copy is simply acknowledged.
@@ -349,7 +368,7 @@ public sealed class InboxService(
         // group's one too (docs/16-group-chat.md §6.3), but only from a contact. Only the latter go again if the sender
         // takes them back: the person did not choose to keep them.
         bool autoAccept = false;
-        if (files.Count > 0 && trust.Get(sender) is { TrustLevel: TrustLevel.Trusted } contact)
+        if (item.State == InboxState.New && !history && trust.Get(sender) is { TrustLevel: TrustLevel.Trusted } contact)
         {
             autoAccept = contact.AutoAcceptMaxBytes is { } limit && item.TotalBytes <= (limit == TrustStore.FollowSettingsLimit ? settings.Current.AutoAcceptMaxBytes : limit);
             item.ChatPicture = !autoAccept && settings.Current.ChatAutoDownloadPictures && item.TotalBytes <= ChatPictureMaxBytes
@@ -377,7 +396,11 @@ public sealed class InboxService(
             FetchPreviews(key);
         }
 
-        OfferArrived?.Invoke(this, item.ToSnapshot());
+        if (!history && item.State != InboxState.Expired)
+        {
+            OfferArrived?.Invoke(this, item.ToSnapshot());
+        }
+
         Changed?.Invoke(this, key);
         return true;
     }
@@ -503,8 +526,10 @@ public sealed class InboxService(
         try
         {
             List<(string FileId, string Path)> wanted;
+            DeviceId source = key.SenderId;
             lock (gate)
             {
+                source = items.GetValueOrDefault(key)?.Source ?? source;
                 wanted = items.TryGetValue(key, out Item? item)
                     ? [.. item.Files.Where(f => f.PreviewPath is null && f.State != InboxFileState.Completed).Select(f => (f.FileId, PreviewPathOf(key, f)))]
                     : [];
@@ -516,7 +541,7 @@ public sealed class InboxService(
                 try
                 {
                     using HttpResponseMessage response = await client.SendAsync(
-                        key.SenderId, b => new HttpRequestMessage(HttpMethod.Get, new Uri(b, $"offers/{key.OfferId}/files/{fileId}/thumbnail")),
+                        source, b => new HttpRequestMessage(HttpMethod.Get, new Uri(b, $"offers/{key.OfferId}/files/{fileId}/thumbnail")),
                         PreviewTimeout, CancellationToken.None);
                     await PeerClient.EnsureSuccessAsync(response, CancellationToken.None);
                     if (response.Content.Headers.ContentLength is > PreviewMaxBytes)
@@ -672,7 +697,7 @@ public sealed class InboxService(
             Directory.CreateDirectory(root);
             List<FileItem> wanted = [.. item.Files.Where(f => f.State != InboxFileState.Completed && (selection is null || selection.Contains(f.FileId)))];
             EnsureFreeSpace(root, wanted.Sum(f => f.Size));
-            await SendReceiptAsync(item.Key, ReceiptStatus.Downloading);
+            await SendReceiptAsync(item, ReceiptStatus.Downloading);
 
             // Folders of picked files are created on the way; empty folders only come with a full download.
             foreach (FileItem dir in wanted.Where(f => f.IsDirectory))
@@ -725,7 +750,7 @@ public sealed class InboxService(
         }
 
         await SaveOfferStateAsync(item.Key, final);
-        await SendReceiptAsync(item.Key, final switch
+        await SendReceiptAsync(item, final switch
         {
             InboxState.Completed => ReceiptStatus.Completed,
             InboxState.Partial => ReceiptStatus.Partial,
@@ -754,10 +779,10 @@ public sealed class InboxService(
                 ReportProgress(item);
             });
             string hash = await downloader.DownloadAsync(
-                (offset, ifRange, ct) => RequestRangeAsync(item.Key, file.FileId, offset, ifRange, ct),
+                (offset, ifRange, ct) => RequestRangeAsync(item, file.FileId, offset, ifRange, ct),
                 temp, file.Size, settings.Current.ReconnectWindow, progress, cancellationToken);
 
-            string expected = await WaitForHashAsync(item.Key, file.FileId, cancellationToken);
+            string expected = item.Server is null ? await WaitForHashAsync(item.Key, file.FileId, cancellationToken) : file.SignedSha256 ?? "";
             if (!string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
             {
                 throw new DownloadFailedException(L.T("Dữ liệu bị hỏng khi truyền (checksum không khớp)."));
@@ -798,12 +823,12 @@ public sealed class InboxService(
         }
     }
 
-    private Task<HttpResponseMessage> RequestRangeAsync(OfferKey key, string fileId, long offset, EntityTagHeaderValue? ifRange, CancellationToken cancellationToken) =>
+    private Task<HttpResponseMessage> RequestRangeAsync(Item item, string fileId, long offset, EntityTagHeaderValue? ifRange, CancellationToken cancellationToken) =>
         client.SendAsync(
-            key.SenderId,
+            item.Source,
             baseUri =>
             {
-                var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, $"offers/{key.OfferId}/files/{fileId}"));
+                var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, $"offers/{item.Key.OfferId}/files/{fileId}"));
                 if (offset > 0)
                 {
                     request.Headers.Range = new RangeHeaderValue(offset, null);
@@ -855,13 +880,13 @@ public sealed class InboxService(
         ["from"] = audit.Peer(key.SenderId),
     });
 
-    private async Task SendReceiptAsync(OfferKey key, string status)
+    private async Task SendReceiptAsync(Item item, string status)
     {
         try
         {
             using HttpResponseMessage response = await client.SendAsync(
-                key.SenderId,
-                b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, $"offers/{key.OfferId}/receipts")) { Content = JsonContent.Create(new OfferReceipt(status)) },
+                item.Source,
+                b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, $"offers/{item.Key.OfferId}/receipts")) { Content = JsonContent.Create(new OfferReceipt(status)) },
                 TimeSpan.FromSeconds(5),
                 CancellationToken.None);
         }
@@ -928,6 +953,8 @@ public sealed class InboxService(
     /// </summary>
     private static bool IsOfferId(string? id) =>
         id is { Length: >= 8 and <= 64 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    internal static bool IsValid(OfferManifest manifest) => TryValidate(manifest, out _);
 
     private static bool TryValidate(OfferManifest manifest, out List<FileItem> files)
     {
@@ -1025,7 +1052,7 @@ public sealed class InboxService(
         await using (SqliteConnection connection = await database.OpenAsync())
         {
             await connection.ExecuteAsync(
-                "UPDATE InboxFiles SET State = @state, FinalPath = @finalPath, Error = @error, Sha256 = @hash WHERE SenderId = @sender AND OfferId = @offerId AND FileId = @fileId;",
+                "UPDATE InboxFiles SET State = @state, FinalPath = @finalPath, Error = @error, Sha256 = COALESCE(@hash, Sha256) WHERE SenderId = @sender AND OfferId = @offerId AND FileId = @fileId;",
                 new { state = Name(state), finalPath, error, hash, sender = item.Key.SenderId.Value, offerId = item.Key.OfferId, fileId = file.FileId });
         }
 
@@ -1050,25 +1077,25 @@ public sealed class InboxService(
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
         await connection.ExecuteAsync(
             """
-            INSERT INTO InboxOffers (SenderId, OfferId, Note, TotalBytes, ReceivedAt, SentAt, ExpiresAt, State, ChatPicture, GroupId)
-            VALUES (@sender, @offerId, @note, @total, @receivedAt, @sentAt, @expiresAt, @state, @chatPicture, @groupId);
+            INSERT INTO InboxOffers (SenderId, OfferId, Note, TotalBytes, ReceivedAt, SentAt, ExpiresAt, State, ChatPicture, GroupId, ServerId)
+            VALUES (@sender, @offerId, @note, @total, @receivedAt, @sentAt, @expiresAt, @state, @chatPicture, @groupId, @server);
             """,
             new
             {
                 sender = item.Key.SenderId.Value, offerId = item.Key.OfferId, note = item.Note, total = item.TotalBytes,
                 receivedAt = item.ReceivedAt.ToUnixTimeMilliseconds(), sentAt = item.SentAt.ToUnixTimeMilliseconds(), expiresAt = item.ExpiresAt.ToUnixTimeMilliseconds(),
-                state = Name(item.State), chatPicture = item.ChatPicture, groupId = item.GroupId,
+                state = Name(item.State), chatPicture = item.ChatPicture, groupId = item.GroupId, server = item.Server?.Value,
             },
             transaction);
         await connection.ExecuteAsync(
             """
-            INSERT INTO InboxFiles (SenderId, OfferId, FileId, RelativePath, Size, ModifiedAt, State)
-            VALUES (@sender, @offerId, @FileId, @RelativePath, @Size, @modifiedAt, 'available');
+            INSERT INTO InboxFiles (SenderId, OfferId, FileId, RelativePath, Size, ModifiedAt, State, Sha256)
+            VALUES (@sender, @offerId, @FileId, @RelativePath, @Size, @modifiedAt, 'available', @SignedSha256);
             """,
             item.Files.Select(f => new
             {
                 sender = item.Key.SenderId.Value, offerId = item.Key.OfferId, f.FileId, f.RelativePath, f.Size,
-                modifiedAt = f.ModifiedAt?.ToUnixTimeMilliseconds(),
+                modifiedAt = f.ModifiedAt?.ToUnixTimeMilliseconds(), f.SignedSha256,
             }),
             transaction);
         await transaction.CommitAsync();
@@ -1096,6 +1123,11 @@ public sealed class InboxService(
         /// <summary>Sent through this group: its card shows in the group's conversation.</summary>
         public string? GroupId { get; init; }
 
+        /// <summary>The group server that has the files; null when the sender itself does.</summary>
+        public DeviceId? Server { get; init; }
+
+        public DeviceId Source => Server ?? Key.SenderId;
+
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
 
         public List<FileItem> Files { get; } = [];
@@ -1115,7 +1147,7 @@ public sealed class InboxService(
         public ReceivedOffer ToSnapshot() => new(
             Key.SenderId, Key.OfferId, Note, TotalBytes, ReceivedAt, ExpiresAt, State,
             Files.Sum(f => f.BytesReceived), ReconnectingUntil, Error,
-            [.. Files.Select(f => new InboxFile(f.FileId, f.RelativePath, f.Size, f.IsDirectory, f.State, f.FinalPath, f.Error, f.PreviewPath))], SentAt, Recalled, GroupId);
+            [.. Files.Select(f => new InboxFile(f.FileId, f.RelativePath, f.Size, f.IsDirectory, f.State, f.FinalPath, f.Error, f.PreviewPath))], SentAt, Recalled, GroupId, Server);
     }
 
     private sealed class FileItem(string fileId, string relativePath, string[] segments, long size, bool isDirectory, DateTimeOffset? modifiedAt)
@@ -1139,6 +1171,9 @@ public sealed class InboxService(
         public string? Error { get; set; }
 
         public long BytesReceived { get; set; }
+
+        /// <summary>From a group server: what its author signed that it hashes to.</summary>
+        public string? SignedSha256 { get; set; }
 
         /// <summary>Its small copy, when it is a picture whose copy came.</summary>
         public string? PreviewPath { get; set; }
@@ -1172,6 +1207,8 @@ public sealed class InboxService(
         public long ChatPicture { get; init; }
 
         public string? GroupId { get; init; }
+
+        public string? ServerId { get; init; }
     }
 
     private sealed class InboxFileRow
@@ -1193,5 +1230,7 @@ public sealed class InboxService(
         public string? FinalPath { get; init; }
 
         public string? Error { get; init; }
+
+        public string? Sha256 { get; init; }
     }
 }

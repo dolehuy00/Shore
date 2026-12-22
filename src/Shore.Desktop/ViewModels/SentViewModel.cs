@@ -251,17 +251,18 @@ public sealed partial class SentItemViewModel(string offerId, SentViewModel owne
         Details = $"{TransferText.FileCount(files.Length)} · {TransferText.Size(offer.TotalBytes)} · {TransferText.Ago(offer.CreatedAt, now)}";
         Kind = TransferText.KindOf(files);
 
-        CanWithdraw = offer.State == OfferState.Open;
+        CanWithdraw = offer.CanWithdraw;
         HasChangedFiles = offer.HasChangedFiles && offer.State == OfferState.Open;
         StatusText = offer.State switch
         {
             OfferState.Open => L.F("Đang mở · {0}", TransferText.Remaining(offer.ExpiresAt - now)),
+            OfferState.Done when offer.Server is not null && offer.Paths.Count > 0 => L.F("Trên máy chủ nhóm · {0}", TransferText.Remaining(offer.ExpiresAt - now)),
             OfferState.Withdrawn => L.T("Đã thu hồi"),
-            OfferState.Expired => L.T("Đã hết hạn"),
+            OfferState.Expired => TransferText.Expired(offer),
             _ => L.T("Hoàn tất"),
         };
         Recipients = [.. offer.Recipients.Select(r => new SentRecipientItem(
-            owner.Names.Of(r.DeviceId), Describe(r, offer.TotalBytes), r.State == RecipientState.Completed, r.State == RecipientState.Failed))];
+            owner.Names.Of(r.DeviceId), r.DeviceId == offer.Server ? TransferText.Upload(offer, r) : Describe(r, offer.TotalBytes), r.State == RecipientState.Completed, r.State == RecipientState.Failed))];
     }
 
     [RelayCommand]

@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
+using Shore.Core.Identity;
 using Shore.Core.Localization;
 using Shore.Core.Text;
+using Shore.Engine.Api;
 using Shore.Engine.Transfers;
 
 namespace Shore.UI.ViewModels;
@@ -148,9 +150,39 @@ public static partial class TransferText
     public static string Remaining(TimeSpan left) => left switch
     {
         { TotalSeconds: <= 0 } => L.T("hết hạn"),
+        { TotalDays: >= 2 } => L.F("còn {0} ngày", (int)left.TotalDays),
         { TotalHours: >= 1 } => L.F("còn {0} giờ", (int)left.TotalHours),
         { TotalMinutes: >= 1 } => L.F("còn {0} phút", (int)left.TotalMinutes),
         _ => L.T("sắp hết hạn"),
+    };
+
+    /// <summary>A received offer whose time is over; <paramref name="server"/> is the group server it was on, if any.</summary>
+    public static string Expired(DeviceId? server) => server is null ? L.T("Đã hết hạn") : L.T("File đã hết hạn trên máy chủ");
+
+    /// <summary>The same for one we sent: it may never have got to the server.</summary>
+    public static string Expired(SentOffer offer) => Expired(offer.ReachedNobody ? null : offer.Server);
+
+    /// <summary>A received offer that cannot be downloaded now, as whoever has the files is offline.</summary>
+    public static string SourceOffline(ReceivedOffer offer, DateTimeOffset now) => offer.Server is null
+        ? L.F("Người gửi offline · {0}", Remaining(offer.ExpiresAt - now))
+        : L.F("Máy chủ nhóm offline · {0}", Remaining(offer.ExpiresAt - now));
+
+    /// <summary>How far an offer to a whole group got to its group server (docs/23-group-server.md §5.4).</summary>
+    public static string Upload(SentOffer offer, SentRecipient upload) => upload.State switch
+    {
+        RecipientState.Completed => L.T("đã lên máy chủ"),
+        // Parts sent again count twice, so not 100% until the server confirms.
+        RecipientState.Downloading => L.F("đang tải lên máy chủ {0:0}%", Math.Min(99, offer.TotalBytes == 0 ? 0 : 100.0 * upload.BytesServed / offer.TotalBytes)),
+        RecipientState.Failed => offer.ServerError switch
+        {
+            ApiErrorCodes.QuotaExceeded => L.T("máy chủ nhóm đã giữ đủ hạn mức file của nhóm này"),
+            ApiErrorCodes.ServerFull => L.T("ổ đĩa của máy chủ nhóm đã đầy"),
+            ApiErrorCodes.HashMismatch => L.T("dữ liệu bị hỏng khi tải lên, hãy gửi lại"),
+            ApiErrorCodes.SourceChanged => L.T("file gốc đã bị thay đổi hoặc không đọc được"),
+            ApiErrorCodes.NotMember or ApiErrorCodes.NotTrusted => L.T("bạn không còn trong nhóm"),
+            _ => L.T("máy chủ nhóm không nhận"),
+        },
+        _ => L.T("chờ máy chủ nhóm"),
     };
 
     public static string FileCount(int count) => count == 1 ? L.T("1 file") : L.F("{0} file", count);

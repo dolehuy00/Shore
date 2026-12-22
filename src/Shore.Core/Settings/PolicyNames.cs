@@ -20,6 +20,8 @@ public static class PolicyNames
     public const string BridgeAddresses = "BridgeAddresses";
     public const string GroupServerAddresses = "GroupServerAddresses";
     public const string GroupServerMessageDays = "GroupServerMessageDays";
+    public const string GroupServerFileDays = "GroupServerFileDays";
+    public const string GroupServerFileQuotaGB = "GroupServerFileQuotaGB";
     public const string ProbeSubnets = "ProbeSubnets";
     public const string AuditLog = "AuditLog";
 }

@@ -344,8 +344,9 @@ public sealed partial class GroupChatService
         }
 
         IReadOnlyList<string> offerIds = body.Offers ?? [];
-        if (body.Recalls is null || body.Recalls.Count + offerIds.Count is not (> 0 and <= ChatService.MaxRecall)
-            || !body.Recalls.All(r => r is { Sig: not null } && Guid.TryParseExact(r.Id, "N", out _))
+        IReadOnlyList<GroupChatRecall> serverOffers = body.ServerOffers ?? [];
+        if (body.Recalls is null || body.Recalls.Count + offerIds.Count + serverOffers.Count is not (> 0 and <= ChatService.MaxRecall)
+            || !body.Recalls.Concat(serverOffers).All(r => r is { Sig: not null } && Guid.TryParseExact(r.Id, "N", out _))
             || !offerIds.All(id => Guid.TryParseExact(id, "N", out _)))
         {
             return PeerResponse.Problem(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest);
@@ -353,6 +354,14 @@ public sealed partial class GroupChatService
 
         if (IsServerOf(groupId))
         {
+            foreach (GroupChatRecall recall in serverOffers)
+            {
+                if (!await serverFiles.RecallAsync(groupId, caller, recall))
+                {
+                    return PeerResponse.Problem(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest);
+                }
+            }
+
             return await TakeRecallsAsync(caller, groupId, [.. body.Recalls.Select(r => r with { Id = Guid.ParseExact(r.Id, "N").ToString("N") })]);
         }
 
@@ -362,7 +371,7 @@ public sealed partial class GroupChatService
             await inbox.HandleRecalledAsync(caller, [.. offerIds.Select(id => Guid.ParseExact(id, "N").ToString("N"))]);
         }
 
-        // Files go from member to member on a group server too, until they are kept there (G5); messages do not.
+        // Files to some members only go straight to them on a group server too; messages do not.
         if (IsOnServer(groupId))
         {
             return body.Recalls.Count == 0 ? PeerResponse.Empty(HttpStatusCode.NoContent) : FromMember();

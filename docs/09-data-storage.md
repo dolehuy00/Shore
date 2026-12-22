@@ -19,7 +19,7 @@
 %USERPROFILE%\Downloads\Shore\   ← file nhận được (vĩnh viễn, app không tự xóa)
 ```
 
-Máy chủ nhóm ([23](23-group-server.md), G2) có thư mục riêng, cùng cách sắp xếp: `%ProgramData%\Shore\Server\` (`identity.pfx.dpapi` theo tài khoản LocalService, `shore.db`, `settings.json`, `logs\shore-server-YYYYMMDD.log`), chỉ service, Administrators và SYSTEM đọc được ([11 §2.2](11-windows-deployment.md)).
+Máy chủ nhóm ([23](23-group-server.md), G2) có thư mục riêng, cùng cách sắp xếp: `%ProgramData%\Shore\Server\` (`identity.pfx.dpapi` theo tài khoản LocalService, `shore.db`, `settings.json`, `logs\shore-server-YYYYMMDD.log`, `group-files\{nhóm}\{offer}\` từ G5), chỉ service, Administrators và SYSTEM đọc được ([11 §2.2](11-windows-deployment.md)).
 
 ## 2. SQLite
 
@@ -214,6 +214,9 @@ CREATE TABLE ChatCleared (                  -- 0010: "Xóa hội thoại"; thẻ
 -- Trên thành viên: ChatGroups thêm ServerCursor, ServerFloor, ReadSeq, ReadTold, LastNumber; ChatGroupMessages thêm Number, ServerSeq;
 --   ChatGroupNumbers (số mới nhất của mỗi tác giả), ChatGroupMissing (số bị thiếu). Groups thêm NewFromJoin.
 -- ChatGroupDeliveries.State thêm queued (chờ lên máy chủ), sent (máy chủ đã có).
+-- 0023 (G5, §5.4). Trên máy chủ nhóm: ServerOffers (OfferId, GroupId, AuthorId, TotalBytes, State uploading | kept | gone, CreatedAt, ExpiresAt, Body),
+--   ServerOfferFiles (Place là tên file trên ổ đĩa, Sha256 có khi đã đủ). Offers thêm ServerId, Error; InboxOffers thêm ServerId;
+--   ChatGroupRecalls thêm SentAt. InboxFiles.Sha256 của file từ máy chủ có sẵn từ đầu: mã băm tác giả ký.
 CREATE TABLE ChatGroups (                   -- tên nhóm, giữ cho hội thoại cả khi nhóm không còn
   GroupId TEXT PRIMARY KEY, Name TEXT NOT NULL,
   ClearedAt INTEGER,                        -- "Xóa hội thoại": tin tới lúc này không quay lại
@@ -274,6 +277,7 @@ CREATE TABLE ActivityLog (
 | `Offers` đã đóng | 90 ngày (lịch sử) |
 | `InboxOffers` đã xong/hết hạn | 90 ngày (người dùng xóa tay được) |
 | `snapshots\` | Xóa khi offer đóng; dọn phần sót lúc khởi động |
+| `group-files\` (máy chủ nhóm) | Theo GPO `GroupServerFileDays` (7 ngày); xóa khi tác giả ngừng, thu hồi hay đóng nhóm; dọn mỗi giờ |
 | `previews\` | Xóa khi offer bị xóa hay thu hồi; lúc khởi động dọn của offer không còn |
 | `ChatMessages` | Không tự xóa; người dùng xóa từng tin hoặc cả hội thoại (kèm file thoại) |
 | `.skpart` | Xóa khi lỗi/hủy; dọn phần sót lúc khởi động |

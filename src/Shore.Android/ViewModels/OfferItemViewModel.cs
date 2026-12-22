@@ -96,7 +96,7 @@ public sealed partial class OfferItemViewModel(ReceivedOffer offer, MainViewMode
             InboxState.Cancelled => L.T("Đã dừng"),
             InboxState.Declined => L.T("Đã bỏ qua"),
             InboxState.Withdrawn => L.T("Người gửi đã thu hồi"),
-            _ => L.T("Đã hết hạn"),
+            _ => TransferText.Expired(value.Server),
         };
         if (onDisk is { } files && TransferText.Gone(files) is { } gone && value.State is InboxState.Completed or InboxState.Partial)
         {

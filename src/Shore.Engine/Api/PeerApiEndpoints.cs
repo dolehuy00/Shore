@@ -32,6 +32,7 @@ public static class PeerApiEndpoints
         var audio = services.GetRequiredService<AudioService>();
         var chat = services.GetRequiredService<ChatService>();
         var groupChat = services.GetRequiredService<GroupChatService>();
+        var serverFiles = services.GetRequiredService<GroupServerFiles>();
         var api = new PeerApi(trust, groupStore);
 
         api.Map("GET", "/hello", RequiredAccess.AnyPeer, _ => PeerResponse.Json(new HelloResponse(
@@ -113,9 +114,11 @@ public static class PeerApiEndpoints
 
         // ───────────── Sending files (docs/05-protocol.md §4.2, §4.3) ─────────────
 
-        // Recipient side: a contact, or a fellow member of the offer's group, offers us files.
+        // Recipient side: a contact, or a fellow member of the offer's group, offers us files. On a group server, files
+        // for the whole group, which then come up in parts (docs/23-group-server.md §5.4).
         api.Map("POST", "/inbox/offers", RequiredAccess.TrustedOrGroupMember, async request =>
             await request.ReadJsonAsync<OfferManifest>() is not { } manifest ? Invalid()
+            : serverFiles.IsServerOf(manifest.GroupId) ? await serverFiles.HandleOfferAsync(request.Caller, manifest)
             : !groupStore.CanExchangeFiles(request.Caller, manifest.GroupId) ? PeerResponse.Problem(HttpStatusCode.Forbidden, ApiErrorCodes.NotTrusted)
             : await inbox.HandleOfferAsync(request.Caller, manifest) ? PeerResponse.Empty(HttpStatusCode.Accepted)
             : Invalid());
@@ -123,24 +126,41 @@ public static class PeerApiEndpoints
         api.Map("POST", "/inbox/offers/{offerId}/withdrawn", RequiredAccess.TrustedOrGroupMember, async request =>
         {
             await inbox.HandleWithdrawnAsync(request.Caller, request.Route("offerId"));
+            await serverFiles.WithdrawAsync(request.Caller, request.Route("offerId"));
             return NoContent();
         });
 
+        api.Map("POST", "/offers/{offerId}/files/{fileId}/parts", RequiredAccess.TrustedOrGroupMember, async request =>
+            request.QueryInt64("at") is { } at and >= 0
+                ? await serverFiles.HandlePartAsync(request.Caller, request.Route("offerId"), request.Route("fileId"), at, request.Body, request.Aborted)
+                : Invalid());
+
+        api.Map("POST", "/offers/{offerId}/files/{fileId}/thumbnail", RequiredAccess.TrustedOrGroupMember, request =>
+            serverFiles.HandleThumbnailAsync(request.Caller, request.Route("offerId"), request.Route("fileId"), request.Body, request.Aborted));
+
+        api.Map("POST", "/offers/{offerId}/signed", RequiredAccess.TrustedOrGroupMember, async request =>
+            await request.ReadJsonAsync<GroupOfferBody>() is { } list
+                ? await serverFiles.HandleSignedAsync(request.Caller, request.Route("offerId"), list)
+                : Invalid());
+
         // Sender side: recipients pull the data. Each handler also checks the caller is a recipient and, for an offer of
-        // a group, still a member of it; for any other, still a contact.
-        api.Map("GET", "/offers/{offerId}/files/{fileId}", RequiredAccess.TrustedOrGroupMember, request =>
-            offers.ServeFile(request.Caller, request.Route("offerId"), request.Route("fileId")));
+        // a group, still a member of it; for any other, still a contact. A group server has what members sent up.
+        api.Map("GET", "/offers/{offerId}/files/{fileId}", RequiredAccess.TrustedOrGroupMember, async request =>
+            await serverFiles.ServeFileAsync(request.Caller, request.Route("offerId"), request.Route("fileId"))
+                ?? offers.ServeFile(request.Caller, request.Route("offerId"), request.Route("fileId")));
 
         // The small copy of a picture, seen in the conversation before downloading (docs/19-transfers-preview.md §7).
-        api.Map("GET", "/offers/{offerId}/files/{fileId}/thumbnail", RequiredAccess.TrustedOrGroupMember, request =>
-            offers.ServeThumbnailAsync(request.Caller, request.Route("offerId"), request.Route("fileId")));
+        api.Map("GET", "/offers/{offerId}/files/{fileId}/thumbnail", RequiredAccess.TrustedOrGroupMember, async request =>
+            await serverFiles.ServeThumbnailAsync(request.Caller, request.Route("offerId"), request.Route("fileId"))
+                ?? await offers.ServeThumbnailAsync(request.Caller, request.Route("offerId"), request.Route("fileId")));
 
         api.Map("GET", "/offers/{offerId}/files/{fileId}/hash", RequiredAccess.TrustedOrGroupMember, request =>
             offers.GetHashAsync(request.Caller, request.Route("offerId"), request.Route("fileId"), request.Aborted));
 
         api.Map("POST", "/offers/{offerId}/receipts", RequiredAccess.TrustedOrGroupMember, async request =>
             await request.ReadJsonAsync<OfferReceipt>() is { } receipt
-                ? await offers.HandleReceiptAsync(request.Caller, request.Route("offerId"), receipt)
+                ? await serverFiles.HandleReceiptAsync(request.Caller, request.Route("offerId"), receipt)
+                    ?? await offers.HandleReceiptAsync(request.Caller, request.Route("offerId"), receipt)
                 : Invalid());
 
         // ───────────── Groups (docs/05-protocol.md §4.4): handlers decide, unknown peers may only ask ─────────────

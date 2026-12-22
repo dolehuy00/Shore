@@ -257,12 +257,12 @@ public sealed partial class ChatFileViewModel(string id, ChatViewModel owner) : 
         IsMine = true;
         key = null;
         offerId = offer.OfferId;
-        CanWithdraw = offer.State == OfferState.Open && !offer.Recalled;
+        CanWithdraw = offer.CanWithdraw && !offer.Recalled;
         SetContent(offer.Paths.Count == 0, offer.Note, offer.Paths);
         IReadOnlyList<SentRecipient> to = peer is { } one ? [.. offer.Recipients.Where(r => r.DeviceId == one)] : offer.Recipients;
         SentRecipient? recipient = to.Count > 0 ? to[0] : null;
         IsRecalled = offer.Recalled;
-        bool reachedNobody = to.Count > 0 && to.All(r => r.State == RecipientState.Pending);
+        bool reachedNobody = peer is null ? offer.ReachedNobody : to.Count > 0 && to.All(r => r.State == RecipientState.Pending);
         RecalledText = ChatViewModel.RecalledText(offer.Paths.Count > 0 && offer.Paths.All(StorageReport.IsPicture), offer.Paths.Count == 0, reachedNobody);
         RecallText = ChatViewModel.RecallLabel(reachedNobody);
         recallUntil = offer.Recalled || to.Count == 0 ? DateTimeOffset.MinValue
@@ -272,7 +272,8 @@ public sealed partial class ChatFileViewModel(string id, ChatViewModel owner) : 
         string state = offer.State switch
         {
             OfferState.Withdrawn => L.T("Đã thu hồi"),
-            OfferState.Expired => L.T("Đã hết hạn"),
+            OfferState.Expired => TransferText.Expired(offer),
+            _ when offer.Upload is { } upload => ServerState(offer, upload),
             _ when peer is null => GroupState(to),
             _ => recipient?.State switch
             {
@@ -290,6 +291,7 @@ public sealed partial class ChatFileViewModel(string id, ChatViewModel owner) : 
         Progress = -1;
     }
 
+    /// <param name="senderOnline">Whoever has the files is: the sender, or the group server.</param>
     internal void Update(ReceivedOffer offer, bool senderOnline)
     {
         IsMine = false;
@@ -304,8 +306,8 @@ public sealed partial class ChatFileViewModel(string id, ChatViewModel owner) : 
         SetContent(offer.Files.Count == 0, offer.Note, [.. offer.Files.Select(f => f.RelativePath)]);
         string state = offer.State switch
         {
-            InboxState.New when offer.ExpiresAt <= DateTimeOffset.UtcNow => L.T("Đã hết hạn"),
-            InboxState.New => senderOnline ? L.T("Mới") : L.F("Người gửi offline · {0}", TransferText.Remaining(offer.ExpiresAt - DateTimeOffset.UtcNow)),
+            InboxState.New when offer.ExpiresAt <= DateTimeOffset.UtcNow => TransferText.Expired(offer.Server),
+            InboxState.New => senderOnline ? L.T("Mới") : TransferText.SourceOffline(offer, DateTimeOffset.UtcNow),
             InboxState.Downloading => L.F("Đang tải {0:0}%", offer.TotalBytes == 0 ? 0 : 100.0 * offer.BytesReceived / offer.TotalBytes),
             InboxState.Completed => L.T("Đã nhận"),
             InboxState.Partial => L.T("Đã tải một phần"),
@@ -313,7 +315,7 @@ public sealed partial class ChatFileViewModel(string id, ChatViewModel owner) : 
             InboxState.Cancelled => L.T("Đã hủy"),
             InboxState.Declined => L.T("Đã bỏ qua"),
             InboxState.Withdrawn => L.T("Người gửi đã thu hồi"),
-            _ => L.T("Đã hết hạn"),
+            _ => TransferText.Expired(offer.Server),
         };
         StatusText = offer.Recalled ? Time(offer.SentAt) : Status(offer.SentAt, offer.TotalBytes, state);
         CanDownload = !offer.Recalled && offer.State == InboxState.New && senderOnline && offer.ExpiresAt > DateTimeOffset.UtcNow;
@@ -338,6 +340,15 @@ public sealed partial class ChatFileViewModel(string id, ChatViewModel owner) : 
             : to.Any(r => r.State == RecipientState.Downloading) ? L.T("đang tải")
             : to.All(r => r.State == RecipientState.Pending) ? L.T("chờ gửi (đang offline)")
             : L.T("chưa mở");
+    }
+
+    /// <summary>Ours to a group on a group server: how far up it got, then how many have downloaded it.</summary>
+    private string ServerState(SentOffer offer, SentRecipient upload)
+    {
+        int done = offer.People.Count;
+        return upload.State != RecipientState.Completed || done == 0
+            ? TransferText.Upload(offer, upload)
+            : L.F("{0}/{1} đã nhận", done, Math.Max(done, owner.OthersCount(offer.GroupId!)));
     }
 
     /// <summary>"16:10 · 75 KB · đã nhận", the time as under a message.</summary>

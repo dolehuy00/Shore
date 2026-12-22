@@ -130,6 +130,26 @@
       </elements>
     </policy>
 
+    <policy name="GroupServerFileDays" class="Both" key="Software\Policies\Shore"
+            displayName="$(string.GroupServerFileDays)" explainText="$(string.GroupServerFileDays_Help)"
+            presentation="$(presentation.GroupServerFileDays)">
+      <parentCategory ref="Network" />
+      <supportedOn ref="SUPPORTED_Shore_0_1" />
+      <elements>
+        <decimal id="GroupServerFileDays" valueName="GroupServerFileDays" minValue="1" maxValue="3650" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="GroupServerFileQuotaGB" class="Both" key="Software\Policies\Shore"
+            displayName="$(string.GroupServerFileQuotaGB)" explainText="$(string.GroupServerFileQuotaGB_Help)"
+            presentation="$(presentation.GroupServerFileQuotaGB)">
+      <parentCategory ref="Network" />
+      <supportedOn ref="SUPPORTED_Shore_0_1" />
+      <elements>
+        <decimal id="GroupServerFileQuotaGB" valueName="GroupServerFileQuotaGB" minValue="1" maxValue="1048576" required="true" />
+      </elements>
+    </policy>
+
     <policy name="ProbeSubnets" class="Both" key="Software\Policies\Shore"
             displayName="$(string.ProbeSubnets)" explainText="$(string.ProbeSubnets_Help)"
             presentation="$(presentation.ProbeSubnets)">

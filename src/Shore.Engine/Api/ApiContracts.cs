@@ -36,6 +36,28 @@ public sealed record OfferManifest(
 
 public sealed record FileHashResponse(string Sha256);
 
+/// <summary>
+/// Files sent to a whole group on a group server (docs/23-group-server.md §5.4), as the author signs them once they are
+/// there: the server passes the list on to members, and can change neither it nor the files. Body of
+/// <c>POST /api/v1/offers/{offerId}/signed</c>.
+/// </summary>
+/// <param name="ExpiresAt">When the server deletes the files; set by it, not signed.</param>
+public sealed record GroupOfferBody(
+    string OfferId, DateTimeOffset CreatedAt, string? Note, IReadOnlyList<GroupOfferFile> Files, byte[] Key, byte[] Sig, DateTimeOffset? ExpiresAt = null);
+
+/// <param name="Sha256">Lower-case hex; null for a folder.</param>
+public sealed record GroupOfferFile(string FileId, string RelativePath, long Size, DateTimeOffset? ModifiedAt, string? Sha256);
+
+/// <summary>
+/// Where an offer to a group is at its server: answer to offering it, and to its signed list.
+/// </summary>
+/// <param name="Done">Members can have it; <paramref name="ExpiresAt"/> says until when.</param>
+/// <param name="Received">How much of each file is there, when some of it is.</param>
+public sealed record GroupUploadState(bool Done, DateTimeOffset? ExpiresAt = null, IReadOnlyDictionary<string, long>? Received = null);
+
+/// <summary>Answer to a part of a file: how much of it the group server has now, which is where the next part starts.</summary>
+public sealed record GroupUploadPart(long Received);
+
 /// <summary>Body of <c>POST /api/v1/offers/{offerId}/receipts</c>, sent by a recipient.</summary>
 public sealed record OfferReceipt(string Status);
 
@@ -249,7 +271,9 @@ public sealed record GroupChatEditBody(string Id, string Text, DateTimeOffset Ed
 
 /// <summary>Body of <c>POST /api/v1/chat/groups/{groupId}/recalls</c>: messages taken back, each with its signed recall.</summary>
 /// <param name="Offers">The caller's offers to the group taken back from the conversation (docs/16-group-chat.md §6.3).</param>
-public sealed record GroupChatRecallBody(IReadOnlyList<GroupChatRecall> Recalls, IReadOnlyList<string>? Offers = null);
+/// <param name="ServerOffers">Those that went through the group server, signed: it passes them on to members.</param>
+public sealed record GroupChatRecallBody(
+    IReadOnlyList<GroupChatRecall> Recalls, IReadOnlyList<string>? Offers = null, IReadOnlyList<GroupChatRecall>? ServerOffers = null);
 
 /// <param name="Key">On a group server, with the time and number of the message: for members who never had it.</param>
 public sealed record GroupChatRecall(string Id, byte[] Sig, byte[]? Key = null, DateTimeOffset? SentAt = null, long? Number = null);
@@ -270,9 +294,10 @@ public sealed record GroupFeedResponse(IReadOnlyList<GroupFeedEntry> Entries, lo
 
 /// <param name="Author">Who wrote, edited, took back or reacted; for "delivered" and "read", which member did.</param>
 /// <param name="UpTo">"delivered" and "read": the caller's messages up to that place.</param>
+/// <param name="OfferId">"withdrawn" and "taken": which files.</param>
 public sealed record GroupFeedEntry(
     long Seq, string Kind, string Author, GroupChatMessageBody? Message = null, GroupChatEditBody? Edit = null, GroupChatRecall? Recall = null,
-    ChatReactionBody? Reaction = null, long? UpTo = null);
+    ChatReactionBody? Reaction = null, long? UpTo = null, GroupOfferBody? Offer = null, string? OfferId = null);
 
 public static class GroupFeedKinds
 {
@@ -282,6 +307,18 @@ public static class GroupFeedKinds
     public const string Reaction = "reaction";
     public const string Delivered = "delivered";
     public const string Read = "read";
+
+    /// <summary>Files the server keeps for the group.</summary>
+    public const string Offer = "offer";
+
+    /// <summary>"Ngừng chia sẻ": the server no longer has them.</summary>
+    public const string Withdrawn = "withdrawn";
+
+    /// <summary>"Thu hồi" on the card of files, signed like a message's.</summary>
+    public const string OfferRecall = "offer-recall";
+
+    /// <summary>To the author of files only: a member has downloaded them all.</summary>
+    public const string Taken = "taken";
 }
 
 public static class ChatKinds
@@ -319,6 +356,15 @@ public static class ApiErrorCodes
     public const string OfferClosed = "offer_closed";
     public const string SourceChanged = "source_changed";
     public const string Busy = "busy";
+
+    /// <summary>A group server keeps as much for that group as IT lets it (policy <c>GroupServerFileQuotaGB</c>).</summary>
+    public const string QuotaExceeded = "quota_exceeded";
+
+    /// <summary>A group server has no room left on its disk.</summary>
+    public const string ServerFull = "server_full";
+
+    /// <summary>What reached the group server is not what its author signed.</summary>
+    public const string HashMismatch = "hash_mismatch";
     public const string PasswordRequired = "password_required";
     public const string WrongPassword = "wrong_password";
 

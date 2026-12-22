@@ -1336,7 +1336,9 @@ public sealed partial class ChatViewModel : ObservableObject
                     bubble.MentionsMe = groupChat.IsMentioned(message);
                     break;
                 case (ChatFileViewModel card, ReceivedOffer received):
-                    ShowCard(card, received, null, live.GetValueOrDefault(received.SenderId) is { State: PeerState.Online });
+                    ShowCard(card, received, null, received.Server is null
+                        ? live.GetValueOrDefault(received.SenderId) is { State: PeerState.Online }
+                        : groups.CanChat(groupId));
                     card.ShowAuthor(NameOf(groupId, received.SenderId, received.SenderId.ShortForm), received.SenderId);
                     break;
                 case (ChatFileViewModel card, SentOffer sent):
@@ -1365,6 +1367,9 @@ public sealed partial class ChatViewModel : ObservableObject
             await groupChat.MarkReactionsSeenAsync(groupId, CancellationToken.None);
         }
     }
+
+    /// <summary>How many others are in the group now.</summary>
+    internal int OthersCount(string groupId) => groupChat.OthersIn(groupId)?.Count ?? 0;
 
     /// <summary>
     /// A file card from its offer: ours to <paramref name="peer"/> (to each member of the group when null), or received.
@@ -1463,7 +1468,7 @@ public sealed partial class ChatViewModel : ObservableObject
 
         DetailsTitle = L.F("{0} thành viên", group.People.Count());
         DetailsNote = group.IsOnServer
-            ? L.F("Máy chủ nhóm: {0}. Tin tới cả khi người gửi đã tắt máy; file thì cả hai cùng online.", NameOf(groupId, group.HostId, ""))
+            ? L.F("Máy chủ nhóm: {0}. Tin và file tới cả khi người gửi đã tắt máy. Máy chủ chỉ giữ file có hạn.", NameOf(groupId, group.HostId, ""))
             : L.T("Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm trên máy chủ nhóm.");
     }
 
@@ -1597,7 +1602,7 @@ public sealed partial class ChatViewModel : ObservableObject
         {
             bool pictures = sent.Paths.Count > 0 && sent.Paths.All(StorageReport.IsPicture);
             Keep(sent.GroupId!, new ChatLastFile(sent.CreatedAt, true, sent.Recalled
-                ? RecalledText(pictures, sent.Paths.Count == 0, sent.Recipients.All(r => r.State == RecipientState.Pending))
+                ? RecalledText(pictures, sent.Paths.Count == 0, sent.ReachedNobody)
                 : FileText(sent.Note, sent.Paths, pictures)));
         }
 
@@ -2020,7 +2025,7 @@ public sealed partial class ChatViewModel : ObservableObject
             CanWrite = others is { Count: > 0 } && !hostAway;
             Notice = others is null ? L.T("Bạn không còn trong nhóm này.")
                 : others.Count == 0 ? L.T("Nhóm chưa có ai khác để nhắn.")
-                : hostAway && onServer ? L.T("Máy chủ nhóm đang offline: chỉ đọc được. Tin chưa gửi sẽ đi khi máy chủ online lại.")
+                : hostAway && onServer ? L.T("Máy chủ nhóm đang offline: chỉ đọc được. Tin và file chưa gửi sẽ đi khi máy chủ online lại.")
                 : hostAway ? L.T("Host đang offline: nhóm này chỉ nhắn được khi Host online.")
                 : missing.GroupId == open ? missing.Text : null;
             return;

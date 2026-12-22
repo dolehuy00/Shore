@@ -115,6 +115,9 @@ public static class SettingsResolver
             BridgeAddresses = bridgeAddresses,
             GroupServerAddresses = policy.GetStringList(PolicyNames.GroupServerAddresses) ?? [],
             GroupServerMessageDays = policy.GetInt32(PolicyNames.GroupServerMessageDays) is > 0 and var days ? days : null,
+            GroupServerFileDays = policy.GetInt32(PolicyNames.GroupServerFileDays) is > 0 and var fileDays ? fileDays : EffectiveSettings.DefaultGroupServerFileDays,
+            GroupServerFileQuotaBytes =
+                (long)(policy.GetInt32(PolicyNames.GroupServerFileQuotaGB) is > 0 and var quotaGb ? quotaGb : EffectiveSettings.DefaultGroupServerFileQuotaGb) << 30,
             ProbeSubnets = probeSubnets,
             GroupsEnabled = policy.GetBoolean(PolicyNames.DisableGroups) != true,
             LockedSettings = locked,
