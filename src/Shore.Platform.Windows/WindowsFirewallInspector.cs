@@ -25,10 +25,13 @@ public sealed class WindowsFirewallInspector : IFirewallInspector
             dynamic policy = Activator.CreateInstance(policyType)!;
             var active = (NetworkProfiles)(int)policy.CurrentProfileTypes;
 
-            bool enabled = false;
+            NetworkProfiles filtered = NetworkProfiles.None;
             foreach (NetworkProfiles profile in (ReadOnlySpan<NetworkProfiles>)[NetworkProfiles.Domain, NetworkProfiles.Private, NetworkProfiles.Public])
             {
-                enabled |= active.HasFlag(profile) && (bool)policy.FirewallEnabled[(int)profile];
+                if (active.HasFlag(profile) && (bool)policy.FirewallEnabled[(int)profile])
+                {
+                    filtered |= profile;
+                }
             }
 
             string target = Normalize(programPath);
@@ -54,7 +57,7 @@ public sealed class WindowsFirewallInspector : IFirewallInspector
                 block |= action == ActionBlock;
             }
 
-            return new FirewallStatus(active, enabled, allowed, block);
+            return new FirewallStatus(active, filtered, allowed, block);
         }
         catch (COMException)
         {

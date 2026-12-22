@@ -144,7 +144,8 @@ public sealed partial class NetworkDiagnosticsViewModel(
         // Public only matters when nothing lets Shore in there (the MSI opens Domain/Private only; the Windows
         // prompt can add a Public rule).
         bool onPublic = status.ActiveProfiles.HasFlag(NetworkProfiles.Public);
-        bool openOnPublic = !status.FirewallEnabled || (status.AllowedProfiles.HasFlag(NetworkProfiles.Public) && !status.HasBlockRule);
+        bool openOnPublic = !status.FilteredProfiles.HasFlag(NetworkProfiles.Public)
+            || (status.AllowedProfiles.HasFlag(NetworkProfiles.Public) && !status.HasBlockRule);
         Items.Add(!onPublic
             ? new DiagnosticItem(L.T("Loại mạng Windows"), status.ActiveProfiles.ToString(), DiagnosticLevel.Ok)
             : openOnPublic
@@ -154,10 +155,14 @@ public sealed partial class NetworkDiagnosticsViewModel(
                     L.T("Public: Windows chặn máy khác kết nối tới Shore trên mạng này. Chuyển mạng sang Private, hoặc cho phép Shore trên mạng Public trong Windows Security → Firewall."),
                     status.ActiveProfiles == NetworkProfiles.Public ? DiagnosticLevel.Error : DiagnosticLevel.Warning));
 
+        // Public was told above.
+        NetworkProfiles closed = status.ClosedProfiles & ~NetworkProfiles.Public;
         Items.Add(status switch
         {
             { FirewallEnabled: false } => new DiagnosticItem("Firewall", L.T("Đang tắt"), DiagnosticLevel.Ok),
             { HasBlockRule: true } => new DiagnosticItem("Firewall", L.T("Đang CHẶN Shore. Mở Windows Security → Firewall để cho phép."), DiagnosticLevel.Error),
+            { HasAllowRule: true } when closed != NetworkProfiles.None => new DiagnosticItem(
+                "Firewall", L.F("Chưa cho phép Shore trên mạng {0}: máy khác trên mạng đó không kết nối được tới bạn.", closed), DiagnosticLevel.Warning),
             { HasAllowRule: true } => new DiagnosticItem("Firewall", L.T("Đã cho phép Shore"), DiagnosticLevel.Ok),
             _ => new DiagnosticItem("Firewall", L.T("Chưa cho phép Shore: máy khác sẽ không thấy bạn."), DiagnosticLevel.Warning),
         });

@@ -10,11 +10,16 @@ public enum NetworkProfiles
 }
 
 /// <param name="ActiveProfiles">Network profiles (Domain/Private/Public) currently active on this machine.</param>
-/// <param name="FirewallEnabled">Whether the firewall is on for any active profile.</param>
+/// <param name="FilteredProfiles">Active profiles the firewall is on for.</param>
 /// <param name="AllowedProfiles">Active profiles on which an enabled inbound allow rule exists for this program.</param>
 /// <param name="HasBlockRule">An enabled inbound block rule exists for this program on an active profile (e.g. the user clicked "Cancel" on the Windows prompt).</param>
-public sealed record FirewallStatus(NetworkProfiles ActiveProfiles, bool FirewallEnabled, NetworkProfiles AllowedProfiles, bool HasBlockRule)
+public sealed record FirewallStatus(NetworkProfiles ActiveProfiles, NetworkProfiles FilteredProfiles, NetworkProfiles AllowedProfiles, bool HasBlockRule)
 {
+    public bool FirewallEnabled => FilteredProfiles != NetworkProfiles.None;
+
+    /// <summary>Active profiles nothing lets this program in on: a rule for one network type does not open the others.</summary>
+    public NetworkProfiles ClosedProfiles => FilteredProfiles & ~AllowedProfiles;
+
     public bool HasAllowRule => AllowedProfiles != NetworkProfiles.None;
 }
 

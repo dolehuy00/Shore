@@ -67,6 +67,7 @@ Nguyên nhân số 1 của "không thấy nhau".
 
 - Rule gắn theo **đường dẫn chương trình**, không theo cổng: cổng động (phiên người dùng thứ 2) và cổng đổi qua GPO vẫn được phép. Một rule cho mỗi profile vì WiX chỉ nhận một profile mỗi rule.
 - **Không** mở cho Public. Mạng hiện tại là Public mà không rule nào cho Shore vào trên Public thì Chẩn đoán báo lỗi (đỏ nếu chỉ có mạng Public, vàng nếu còn mạng khác) và hướng dẫn. Người dùng đã cho phép Public (hộp thoại firewall của Windows tạo thêm rule Public) thì báo xanh. App **không tự đổi** cài đặt hệ thống.
+- Mỗi loại mạng đang dùng được kiểm riêng: rule chỉ có ở Public thì vẫn báo vàng khi Wi-Fi là Private (trước 2026-12-22 báo xanh).
 - `IFirewallInspector` đọc trạng thái qua COM `INetFwPolicy2` để hiển thị trong màn hình Chẩn đoán.
 - IT có thể tự đẩy rule qua GPO (`FIREWALL_RULES=0`).
 

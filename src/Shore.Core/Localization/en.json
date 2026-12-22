@@ -229,6 +229,7 @@
   "Đang tắt": "Off",
   "Đang CHẶN Shore. Mở Windows Security → Firewall để cho phép.": "BLOCKING Shore. Open Windows Security → Firewall to allow it.",
   "Đã cho phép Shore": "Shore is allowed",
+  "Chưa cho phép Shore trên mạng {0}: máy khác trên mạng đó không kết nối được tới bạn.": "Shore isn't allowed on {0} networks: other devices there can't connect to you.",
   "Chưa cho phép Shore: máy khác sẽ không thấy bạn.": "Shore isn't allowed yet: other devices won't see you.",
   "Thả file hoặc thư mục vào đây": "Drop files or folders here",
   "{0} mục sẽ gửi": "{0} item(s) to send",
