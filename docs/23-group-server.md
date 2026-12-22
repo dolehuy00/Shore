@@ -233,6 +233,10 @@ Laptop MSI chạy cả máy chủ và app PC; OPPO Reno10 (Android 13) và Nubia
 | Cài MSI `SERVER_MODE=1` | Đạt: service `ShoreServer` tự chạy bằng LocalService, thư mục dữ liệu tài khoản thường không đọc được, điện thoại gọi được cổng 47472 trên mạng Private |
 | Nhóm mới trên máy chủ đã cài: xin vào, duyệt, nhắn tin, file 500 MB | Đạt; SHA-256 trùng trên cả hai điện thoại. Hai máy chủ trùng tên được phân biệt bằng mã |
 | OPPO gửi file 300 MB cho nhóm, PC tải về | Đạt; SHA-256 trùng. Hộp xác nhận hiện đường dẫn `content://` thay cho tên file: đã sửa |
+| Buộc dừng app trên Nubia khi đang tải 300 MB từ máy chủ, mở lại (bản có tải tiếp) | Đạt: khoảng 6 giây sau khi mở, tự tải tiếp từ 120 MB; SHA-256 trùng |
+| Nubia mất mạng quá 60 giây khi tải từ máy chủ được 111 MB | Báo lỗi, phần đã tải được giữ lại (chưa thử tải tiếp từ máy chủ sau đó) |
+| PC gửi thẳng 400 MB cho Nubia, tắt app PC quá 60 giây khi được 146 MB, bật lại, bấm [Tải lại] | Đạt: tải tiếp từ 146 MB; SHA-256 trùng. Ban đầu nút không hiện khi PC online lại: đã sửa |
+| Windows xếp mạng của máy chủ là Public (tự xảy ra khi laptop nối lại Wi-Fi) | Hai điện thoại không gọi được máy chủ; phòng chat và Cài đặt nhắc kiểm tra mạng Public |
 
 Sửa ở G6: tải lên đi tiếp sau khi máy chủ khởi động lại (§5.4); thẻ file ghi "Lỗi:" không có lý do sau khi app bị tắt lúc đang tải; người đã ra khỏi nhóm thấy mã máy thay cho tên người gửi file; hộp xác nhận gửi file cho nhóm trên điện thoại ghi đường dẫn thay cho tên.
 

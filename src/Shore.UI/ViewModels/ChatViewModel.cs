@@ -48,6 +48,7 @@ public sealed partial class ChatViewModel : ObservableObject
     private IDisposable? recordingTimer;
     private (ChatBubbleViewModel Bubble, VoiceNotePlayer Note, IDisposable Output, DispatcherTimer Timer)? playing;
     private bool filesQueued;
+    private HashSet<DeviceId> onlineHere = [];
 
     public ChatViewModel(
         ChatService chat, GroupChatService groupChat, GroupStore groups, TrustStore trust, PeerDirectory directory, OfferService offers,
@@ -70,7 +71,11 @@ public sealed partial class ChatViewModel : ObservableObject
         trust.Changed += (_, _) => Dispatcher.UIThread.Post(() => _ = RefreshAsync(null));
         groupChat.Changed += (_, _) => Dispatcher.UIThread.Post(() => _ = RefreshAsync(null));
         groups.Changed += (_, _) => Dispatcher.UIThread.Post(() => _ = RefreshAsync(null));
-        directory.Changed += (_, _) => Dispatcher.UIThread.Post(RefreshPresence);
+        directory.Changed += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            RefreshPresence();
+            RefreshCardsOnPresence();
+        });
         // Progress comes several times a second while files move: one refresh at a time is enough.
         offers.Changed += (_, _) => QueueFilesRefresh();
         inbox.Changed += (_, _) => QueueFilesRefresh();
@@ -1986,13 +1991,29 @@ public sealed partial class ChatViewModel : ObservableObject
         PlayAudioText = audio?.IsPlaying == true ? L.T("Tắt phát âm thanh")
             : Current is { } person ? L.F("Phát âm thanh cho {0}", person.Name)
             : "";
-        HashSet<DeviceId> here = Current is { GroupId: { } groupId } ? [.. (groupChat.OthersIn(groupId) ?? []).Select(m => m.DeviceId)]
-            : Current is { } peer ? [peer.Peer]
-            : [];
+        HashSet<DeviceId> here = PeopleHere();
         List<AudioSourceItem> playing = [.. (audio?.Sources ?? []).Where(s => here.Contains(s.DeviceId))];
         if (!playing.SequenceEqual(PlayingHere))
         {
             PlayingHere = playing;
+        }
+    }
+
+    /// <summary>Who the open conversation is with.</summary>
+    private HashSet<DeviceId> PeopleHere() =>
+        Current is { GroupId: { } groupId } ? [.. (groupChat.OthersIn(groupId) ?? []).Select(m => m.DeviceId)]
+        : Current is { } peer ? [peer.Peer]
+        : [];
+
+    /// <summary>A file card can be downloaded only while its sender is online: shown again when someone here comes or goes.</summary>
+    private void RefreshCardsOnPresence()
+    {
+        HashSet<DeviceId> online = PeopleHere();
+        online.IntersectWith(directory.Snapshot().Where(p => p.State == PeerState.Online).Select(p => p.DeviceId));
+        if (!online.SetEquals(onlineHere))
+        {
+            onlineHere = online;
+            QueueFilesRefresh();
         }
     }
 
