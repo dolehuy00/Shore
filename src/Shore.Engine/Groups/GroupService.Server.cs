@@ -93,6 +93,15 @@ public sealed partial class GroupService
 
     public Task RemoveCoOwnerAsync(string groupId, DeviceId peer) => CommandAsync(MainOwned(groupId), GroupCommandKinds.RemoveOwner, peer);
 
+    /// <summary>Whether who joins our group on a group server sees only what is written from then on (§9 Q3); owner and co-owners.</summary>
+    public async Task SetNewFromJoinAsync(string groupId, bool fromJoin)
+    {
+        if (Owned(groupId) is { } group && group.NewFromJoin != fromJoin)
+        {
+            await CommandAsync(group, GroupCommandKinds.History, text: fromJoin ? "join" : "all");
+        }
+    }
+
     /// <summary>A group on a group server that we own or co-own; null for any other.</summary>
     private Group? Owned(string groupId) =>
         store.Get(groupId) is { Role: GroupRole.Member, IsOnServer: true } group && group.IsOwner(device.DeviceId) ? group : null;
@@ -272,6 +281,12 @@ public sealed partial class GroupService
                 {
                     await store.SaveAsync(group with { Name = name });
                     await SignRosterAsync(groupId);
+                    Bump(groupId);
+                }),
+            GroupCommandKinds.History => command.Text is not ("all" or "join") ? (GroupCommandResult.Invalid, null)
+                : (GroupCommandResult.Done, async () =>
+                {
+                    await store.SaveAsync(group with { NewFromJoin = command.Text == "join" });
                     Bump(groupId);
                 }),
             GroupCommandKinds.Close => !main ? (GroupCommandResult.NotOwner, null)

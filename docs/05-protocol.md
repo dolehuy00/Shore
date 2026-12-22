@@ -142,7 +142,7 @@ Quyền `Any` ở middleware; handler tự quyết theo DeviceId người gọi.
 | POST | `/groups/{groupId}/roster` | Host của nhóm (máy nhận kiểm) | Host báo bản danh sách mới vừa ký → `204` (nhận, hay không mới hơn); chữ ký sai `400`; không phải Host của nhóm mình đang ở: `404` |
 | GET | `/groups/{groupId}/roster?since=` | Thành viên (theo danh sách máy được gọi) | Danh sách Host đã ký mà máy này đang giữ, nếu `version` lớn hơn `since` → `{ groupId, version, name, hostId, hostKey, members: [{ deviceId, name, isHost }], removed: [{ deviceId, at, backAt? }], sig, hostOnly }`; không thì `204`. Cho thành viên không gọi được Host ([07 §4.1](07-groups.md)) |
 | POST | `/groups/{groupId}/leave` | Any | Rời nhóm, hoặc rút yêu cầu đang chờ |
-| POST | `/groups/{groupId}/commands` | Any; chỉ trên máy chủ nhóm | Lệnh của chủ nhóm, ký bằng khóa thiết bị: `{ kind, target, text, issuedAt, key, sig, authorName }` → `204`. `kind`: `create` (ai cũng được), `approve`, `decline`, `invite`, `remove`, `rename`, `close`, `add-owner`, `remove-owner`. `400` sai chữ ký hay lệnh phát lại, `403 not_owner`, `404` không có nhóm hay máy không phải máy chủ, `409` id đã dùng, `503` hết giới hạn ([23 §5.2](23-group-server.md)) |
+| POST | `/groups/{groupId}/commands` | Any; chỉ trên máy chủ nhóm | Lệnh của chủ nhóm, ký bằng khóa thiết bị: `{ kind, target, text, issuedAt, key, sig, authorName }` → `204`. `kind`: `create` (ai cũng được), `approve`, `decline`, `invite`, `remove`, `rename`, `close`, `add-owner`, `remove-owner`, `history`. `400` sai chữ ký hay lệnh phát lại, `403 not_owner`, `404` không có nhóm hay máy không phải máy chủ, `409` id đã dùng, `503` hết giới hạn ([23 §5.2](23-group-server.md)) |
 
 Nhóm trên máy chủ nhóm (G3): `state` thêm `owners` (chủ nhóm trước), và với chủ nhóm thêm `requests: [{ deviceId, name, host, note, requestedAt }]`; `roster` thêm `owners`, ký với mục đích `shore-group-roster/2`.
 
@@ -211,6 +211,15 @@ Giữa các thành viên một nhóm, theo danh sách thành viên của máy đ
 | POST | `/chat/groups/{groupId}/messages` | Thành viên | `{ id, authorId, authorName, authorKey, sentAt, kind, sig, text?, durationMs?, wave?, audio? }` → `204`. Như `/chat/messages`; `authorId` phải là người gọi, `authorKey` (SubjectPublicKeyInfo, base64) có SHA-256 đúng bằng `authorId`, `sig` đúng với các trường đã ký; sai thì `400`. `sentAt` không bị kẹp (mọi máy phải xếp như nhau), nhưng muộn hơn giờ máy nhận quá 1 ngày thì `400`. `authorName` không ký, chỉ để hiện. Nhóm "Chỉ nhắn khi Host online" lúc máy nhận chưa nghe Host: `403` `host_offline`, gửi lại sau ([16 §3.7](16-group-chat.md)) |
 | POST | `/chat/groups/{groupId}/receipts` | Thành viên | `{ readUpTo }`: máy gọi đã đọc tin **của máy này** trong nhóm tới `id` đó → `204`. Chỉ gửi cho tác giả |
 | POST | `/chat/groups/{groupId}/recalls` | Thành viên | `{ recalls: [{ id, sig }] }`, 1–500 lệnh thu hồi do tác giả (người gọi) ký (kèm `sentAt` của tin) → `204`. Tin đó thành `recalled`; lệnh ký sai hay tin không phải của người gọi thì bỏ qua |
+
+**Nhóm trên máy chủ nhóm** (G4, [23 §5.3](23-group-server.md)): `messages`, `edits`, `recalls`, `reactions` gửi tới **máy chủ**, không tới thành viên (thành viên trả `404`, trừ thu hồi file trong `recalls.offers`). `messages` thêm `number` (≥ 1, được ký); số không lớn hơn số máy chủ đang có thì `409` `number_taken`. `recalls` thêm `key`, `sentAt`, `number`; `reactions` thêm `key`, `sig`. `receipts` không dùng. Trên máy chủ có thêm:
+
+| Method | Path | Quyền | Mô tả |
+|---|---|---|---|
+| GET | `/chat/groups/{groupId}/feed?after=` | Thành viên | Nhật ký sau mốc đó → `{ entries: [{ seq, kind, author, message?, edit?, recall?, reaction?, upTo? }], next, more, floor, joined, number }`. `next`: mốc cho lần sau; `floor`: tới đó máy chủ không còn giữ hay không cho xem; `joined`: tới đó là trước khi người gọi vào nhóm; `number`: số tin mới nhất của người gọi. Tối đa 200 mục, khoảng 6 MB âm thanh |
+| POST | `/chat/groups/{groupId}/read` | Thành viên | `{ seq }`: đã đọc nhật ký tới đó → `204` |
+
+`GET /groups/{groupId}/state` thêm tham số `chat={mốc}`; trả lời thêm `chat: true` khi nhật ký có mục mới (nếu chỉ có vậy thì `members` rỗng) và `newFromJoin`. Lệnh `history` (`text`: `all` | `join`) đổi `newFromJoin`.
 
 Tới G1 (2026-12-20) còn `GET /chat/groups/{groupId}/index` và `POST /chat/groups/{groupId}/fetch`, để thành viên kéo tin thiếu từ nhau. Từ G1 chúng trả như mọi route lạ (`403` `not_trusted`) ([16 §3.6](16-group-chat.md)).
 

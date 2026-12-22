@@ -24,6 +24,9 @@ public enum ChatMessageState
     Read,
     Failed,
     Unread,
+
+    /// <summary>Ours, to a group on a group server: the server has it, no member yet.</summary>
+    Sent,
 }
 
 /// <param name="Kind">A <see cref="ChatKinds"/> value, or one from a newer version, which has no text.</param>

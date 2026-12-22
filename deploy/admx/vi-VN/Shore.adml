@@ -68,6 +68,10 @@ Nên chọn máy hay bật và cắm dây mạng.</string>
 
 Bật: người dùng không đổi được danh sách.</string>
 
+      <string id="GroupServerMessageDays">Máy chủ nhóm giữ tin nhắn bao lâu</string>
+      <string id="GroupServerMessageDays_Help">Trên máy chủ nhóm, tin nhắn nhóm cũ hơn số ngày này bị xóa khỏi máy chủ. Thành viên vẫn giữ tin đã nhận; người vắng lâu hơn thế, hoặc vào nhóm sau, không còn nhận được các tin đó.
+
+Không cấu hình thì máy chủ nhóm giữ tin vĩnh viễn. Không ảnh hưởng tới máy khác.</string>
       <string id="GroupServerAddresses">Máy chủ nhóm</string>
       <string id="GroupServerAddresses_Help">Các máy chủ nhóm mà mọi máy biết, mỗi dòng một máy: tên máy hoặc địa chỉ IP, có thể kèm ":cổng" (cổng HTTPS của máy chủ nhóm, mặc định 47472).
 
@@ -98,6 +102,9 @@ Tắt hoặc không cấu hình: mặc định UDP 47470 và TCP 47471. Rule fir
       </presentation>
       <presentation id="BridgeAddresses">
         <multiTextBox refId="BridgeAddresses">Cầu nối (mỗi dòng một máy):</multiTextBox>
+      </presentation>
+      <presentation id="GroupServerMessageDays">
+        <decimalTextBox refId="GroupServerMessageDays" defaultValue="365">Số ngày:</decimalTextBox>
       </presentation>
       <presentation id="GroupServerAddresses">
         <multiTextBox refId="GroupServerAddresses">Máy chủ nhóm (mỗi dòng một máy):</multiTextBox>

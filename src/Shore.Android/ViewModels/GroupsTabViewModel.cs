@@ -224,8 +224,22 @@ public sealed partial class GroupsTabViewModel : ObservableObject
         if (store.Get(card.Id) is { IsOnServer: true })
         {
             // No "Chỉ nhắn khi Host online" there: the server is the Host.
-            main.Question = new QuestionViewModel(L.T("Sửa nhóm"), L.T("Tên nhóm:"), L.T("Lưu"), card.Name,
-                name => string.IsNullOrWhiteSpace(name) ? Task.CompletedTask : RunAsync(L.T("Không sửa được nhóm"), () => groups.RenameAsync(card.Id, name)), main);
+            QuestionViewModel? changed = null;
+            changed = new QuestionViewModel(L.T("Sửa nhóm"), L.T("Tên nhóm:"), L.T("Lưu"), card.Name,
+                name => string.IsNullOrWhiteSpace(name) ? Task.CompletedTask : RunAsync(L.T("Không sửa được nhóm"), async () =>
+                {
+                    if (name.Trim() != card.Name)
+                    {
+                        await groups.RenameAsync(card.Id, name);
+                    }
+
+                    await groups.SetNewFromJoinAsync(card.Id, changed!.OptionChecked);
+                }), main)
+            {
+                Option = ChatViewModel.NewFromJoinText,
+                OptionChecked = store.Get(card.Id)!.NewFromJoin,
+            };
+            main.Question = changed;
             return;
         }
 

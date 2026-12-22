@@ -114,6 +114,7 @@ public static class SettingsResolver
             BridgeEnabled = bridgeEnabled,
             BridgeAddresses = bridgeAddresses,
             GroupServerAddresses = policy.GetStringList(PolicyNames.GroupServerAddresses) ?? [],
+            GroupServerMessageDays = policy.GetInt32(PolicyNames.GroupServerMessageDays) is > 0 and var days ? days : null,
             ProbeSubnets = probeSubnets,
             GroupsEnabled = policy.GetBoolean(PolicyNames.DisableGroups) != true,
             LockedSettings = locked,

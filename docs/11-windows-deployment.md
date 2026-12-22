@@ -83,6 +83,7 @@ Template nằm ở `deploy/admx/`: `Shore.admx` + `en-US\Shore.adml` + `vi-VN\Sh
 | `AllowBridge` | dword | `0` = người dùng không bật được Bridge | ✅ |
 | `EnableBridge` | dword | `1` luôn bật / `0` luôn tắt Bridge trên máy này | ✅ |
 | `BridgeAddresses` | multi-string | Bridge biết trước | ✅ |
+| `GroupServerMessageDays` | dword 1–36500 | Trên máy chủ nhóm: xóa tin nhắn nhóm cũ hơn số ngày này; không đặt thì giữ vĩnh viễn ([23 §5.3](23-group-server.md)) | ✅ |
 | `GroupServerAddresses` | multi-string | Máy chủ nhóm biết trước: tên máy hay IP, có thể kèm `:cổng` (mặc định 47472); chỉ IT đặt ([23](23-group-server.md)) | ✅ |
 | `ProbeSubnets` | multi-string | Dải CIDR để quét | ✅ |
 | `DiscoveryPort` / `ApiPort` | dword | Đổi cổng (đồng bộ toàn mạng); một mục "Cổng mạng" trong ADMX | ✅ |

@@ -232,6 +232,9 @@ public sealed partial class ChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasNotice))]
     public partial string? Notice { get; set; }
 
+    /// <summary>What the group server left out of the group last shown (docs/23-group-server.md §5.3).</summary>
+    private (string? GroupId, string? Text) missing;
+
     public bool HasNotice => Notice is not null;
 
     /// <summary>The conversation is on screen: the page is shown and the window is in front.</summary>
@@ -1291,10 +1294,15 @@ public sealed partial class ChatViewModel : ObservableObject
         GroupChatMessage? lastMine = messages.LastOrDefault(m => m.Outgoing);
         IReadOnlyList<GroupDelivery> reached = lastMine is null ? [] : await groupChat.GetDeliveriesAsync(groupId, lastMine.Id, CancellationToken.None);
         DateTimeOffset? clearedAt = (await groupChat.GetClearedAsync(CancellationToken.None)).TryGetValue(groupId, out DateTimeOffset at) ? at : null;
+        IReadOnlyList<GroupMissing> left = await groupChat.GetMissingAsync(groupId, CancellationToken.None);
         if (Current != row)
         {
             return;
         }
+
+        missing = (groupId, left.Count == 0 ? null
+            : L.F("Thiếu {0} tin của {1}: máy chủ nhóm không giao đủ.", left.Sum(m => m.Count), string.Join(", ", left.Select(m => NameOf(groupId, m.Author, m.Author.ShortForm)))));
+        RefreshPresence();
 
         // Messages and file cards by time, each with who wrote it ("" for us); offer ids never look like message ids.
         List<(DateTimeOffset At, string Id, string Author, object Source)> entries =
@@ -1454,9 +1462,13 @@ public sealed partial class ChatViewModel : ObservableObject
         }
 
         DetailsTitle = L.F("{0} thành viên", group.People.Count());
-        DetailsNote = group.IsOnServer ? L.F("Máy chủ nhóm: {0}", NameOf(groupId, group.HostId, ""))
-            : L.T("Tin tới khi bạn và người gửi cùng online.");
+        DetailsNote = group.IsOnServer
+            ? L.F("Máy chủ nhóm: {0}. Tin tới cả khi người gửi đã tắt máy; file thì cả hai cùng online.", NameOf(groupId, group.HostId, ""))
+            : L.T("Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm trên máy chủ nhóm.");
     }
+
+    /// <summary>"Sửa nhóm" of a group on a group server (docs/23-group-server.md §9 Q3).</summary>
+    public static string NewFromJoinText => L.T("Người mới chỉ thấy tin từ lúc vào nhóm (bỏ chọn: thấy cả tin cũ còn trên máy chủ)");
 
     /// <summary>"Host", or in a group on a group server "Chủ nhóm" and "Chủ nhóm phụ"; null for anyone else.</summary>
     public static string? RoleText(Group group, GroupMember member) =>
@@ -1513,6 +1525,7 @@ public sealed partial class ChatViewModel : ObservableObject
         GroupDeliveryState.Read => L.T("Đã xem"),
         GroupDeliveryState.Delivered => L.T("Đã nhận"),
         GroupDeliveryState.Pending => L.T("Chờ gửi"),
+        GroupDeliveryState.Sent => L.T("Đã lên máy chủ, chưa nhận"),
         GroupDeliveryState.Old => L.T("Bản cũ, chưa nhận được tin nhóm"),
         _ => L.T("Không gửi được"),
     };
@@ -2006,10 +2019,10 @@ public sealed partial class ChatViewModel : ObservableObject
             bool hostAway = others is { Count: > 0 } && !groups.CanChat(open);
             CanWrite = others is { Count: > 0 } && !hostAway;
             Notice = others is null ? L.T("Bạn không còn trong nhóm này.")
-                : onServer ? L.T("Nhóm trên máy chủ nhóm: nhắn tin qua máy chủ sắp có. Gửi file cho nhóm từ trang Nhóm.")
                 : others.Count == 0 ? L.T("Nhóm chưa có ai khác để nhắn.")
+                : hostAway && onServer ? L.T("Máy chủ nhóm đang offline: chỉ đọc được. Tin chưa gửi sẽ đi khi máy chủ online lại.")
                 : hostAway ? L.T("Host đang offline: nhóm này chỉ nhắn được khi Host online.")
-                : null;
+                : missing.GroupId == open ? missing.Text : null;
             return;
         }
 

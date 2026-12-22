@@ -1,6 +1,6 @@
 # 23 — Máy chủ nhóm, và nhóm P2P không chuyển hộ (G1–G7)
 
-> Trạng thái: **G1, G2, G3 xong** (2026-12-20): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy; tạo và quản trị nhóm trên máy chủ (chưa nhắn tin, chưa gửi file qua máy chủ). G4–G7 là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
+> Trạng thái: **G1–G3 xong** (2026-12-20), **G4 xong** (2026-12-22): nhóm P2P bỏ chuyển hộ; máy chủ chạy được và được tìm thấy; tạo và quản trị nhóm trên máy chủ; tin nhắn nhóm đi qua máy chủ (file vẫn đi thẳng). G5–G7 là **kế hoạch**. Hướng đã chốt với người dùng: nhóm P2P giữ nguyên mọi tính năng trừ chuyển hộ; **máy chủ nhóm là tùy chọn** cho khách hàng cần chat nhóm thông suốt. Các câu hỏi đã chốt ở §9. Quyết định ghi ở [ADR-017](decisions.md).
 
 ## Có nên dựng máy chủ nhóm?
 
@@ -72,7 +72,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 - **Giữ** hàng đợi theo từng người nhận phía tác giả ([16 §3.1](16-group-chat.md)): tin chờ tới khi người đó online, không giới hạn thời gian, như nay. Đây là đường đi thẳng, máy nhận tự kiểm thành viên, nên không mở thêm lỗ nào.
 - **Giữ** chữ ký tác giả trên tin: tốn ít, bản cũ vẫn kiểm được, và máy chủ cần đúng cơ chế đó (§5.3). Lệnh thu hồi chỉ còn đi thẳng.
 - **Giữ** đánh dấu "Gửi lúc người này không còn trong nhóm" cho tin gửi thẳng lọt vào lúc danh sách chưa cập nhật ([ADR-016](decisions.md)): lỗ này nằm ở đường gửi thẳng, bỏ chuyển hộ không vá được. Nhóm cần kín hẳn thì "Chỉ nhắn khi Host online" hoặc nhóm có máy chủ.
-- Giao diện: dòng trong ⋮ › Thành viên của nhóm P2P: "Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm có máy chủ." Vế sau chỉ thêm khi nhóm có máy chủ nhắn được tin (G4); tới đó chỉ có vế đầu.
+- Giao diện: dòng trong ⋮ › Thành viên của nhóm P2P: "Tin tới khi bạn và người gửi cùng online. Cần không lỡ tin: dùng nhóm trên máy chủ nhóm." (vế sau thêm ở G4).
 - Bản cũ: bản cũ kéo từ bản mới thì nhận `403`, bỏ qua như không gọi được ("thôi người đó tới lần sau"); bản mới không kéo từ bản cũ. Không cần cap mới.
 - Kèm theo, không cần máy chủ:
   - Quyền tải file của offer có `groupId`: chỉ thành viên của nhóm đó, bỏ nhánh `Trusted` (mục 6 ở §2). Offer không có `groupId` giữ như cũ.
@@ -106,7 +106,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
   - Mời: lệnh `invite` (máy chủ ghi là duyệt trước), rồi máy chủ nhóm báo người được mời, kèm `HostId` là máy chủ; người được mời gửi yêu cầu xin vào tới máy chủ và vào ngay.
   - Tạo nhóm: hộp **Tạo nhóm** hỏi "Trên máy chủ nhóm *tên*" hay "Trên máy này" (điện thoại: "Trên điện thoại này") khi `GroupServers.CheckAsync` thấy máy chủ trả lời (chờ tối đa 3 giây). Nhóm trên máy chủ không có "Chỉ nhắn khi Host online". Địa chỉ máy chủ được nhớ sau lần gọi đầu, nên long-poll tới được máy chủ ở subnet khác.
   - Giao diện PC và điện thoại: "Máy chủ nhóm: *tên* · N thành viên · M online", nhãn "Chủ nhóm" / "Chủ nhóm phụ", nút Mời / Sửa / Duyệt cho chủ nhóm và chủ nhóm phụ, Đóng nhóm chỉ cho chủ nhóm, ⋮ trên thành viên có "Đặt làm chủ nhóm phụ…" / "Bỏ chủ nhóm phụ". Mời từ thẻ trong Hàng xóm vào được nhóm mình quản trị trên máy chủ.
-  - **Chưa nhắn tin** tới G4: `GroupStore.CanChat` luôn sai với nhóm trên máy chủ, ô soạn khóa với dòng "Nhóm trên máy chủ nhóm: nhắn tin qua máy chủ sắp có. Gửi file cho nhóm từ trang Nhóm." Gửi file cho nhóm vẫn đi P2P giữa thành viên như nhóm P2P, tới G5.
+  - Nhắn tin khóa tới G4 (§5.3). Gửi file cho nhóm vẫn đi P2P giữa thành viên như nhóm P2P, tới G5.
   - Hạn chế: presence chỉ chở 5 nhóm, nên "Nhóm trong mạng" chỉ thấy 5 nhóm đầu của máy chủ; còn lại vào bằng lời mời. Liệt kê nhóm qua API để sau.
 
 ### 5.3 Tin nhắn
@@ -116,6 +116,16 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 - Máy chủ không giả được tin (chữ ký tác giả), nhưng có thể giấu tin. Mỗi tác giả đánh **số đếm riêng** vào tin (trong phần được ký); máy nhận thấy số đếm của một người nhảy cóc thì báo "thiếu tin của *tên*".
 - "Đã nhận": máy chủ biết mỗi thành viên đã lấy tới `seq` nào; "Đã xem": receipt gửi lên máy chủ, máy chủ chỉ chuyển cho tác giả ([16 §3.3](16-group-chat.md), D2). Thu hồi, sửa, cảm xúc đi cùng đường, có `seq` riêng.
 - Tin thoại lên máy chủ một lần.
+- Đã làm ở G4 (2026-12-22):
+  - **Nhật ký** (`GroupServerLog`, bảng `ServerChatLog`): mỗi thứ thành viên cần nhận là một mục có `seq` trong nhóm: `message`, `edit`, `recall`, `reaction` (cho mọi người), `delivered`, `read` (chỉ cho tác giả). Mục bị thay (cảm xúc mới, đọc xa hơn) thì xóa mục cũ, nên `seq` có chỗ trống là bình thường; không mất gì vì thành viên luôn hỏi "sau mốc tôi đang có".
+  - **Phát**: long-poll `state` có thêm `chat={mốc}`. Có mục mới thì máy chủ trả lời ngay với `chat: true` (không kèm danh sách thành viên), máy thành viên gọi `GET /chat/groups/{id}/feed?after=` rồi poll tiếp. Mốc gửi lên cũng là "Đã nhận": máy chủ báo tác giả của các tin trong khoảng đó.
+  - **Gửi**: máy gửi chỉ POST lên máy chủ. Trạng thái: "Chờ gửi" → "Đã lên máy chủ" → "Đã nhận 2/5" → "Đã xem 1/5". Tin của chính mình trong nhật ký cũng là xác nhận, nên mất câu trả lời giữa chừng không sao.
+  - **Số đếm của tác giả** (`number`, chữ ký `shore-group-chat/3`): cấp lúc gửi lần đầu, nên tin bị hủy trước khi gửi không để lại lỗ. Máy nhận thấy số nhảy cóc quá 1 phút thì hiện "Thiếu 1 tin của *tên*: máy chủ nhóm không giao đủ." Tin thu hồi vẫn để lại lệnh thu hồi có số, nên không bị báo thiếu.
+  - **Thu hồi / sửa**: máy chủ xóa hẳn nội dung đã thu hồi và lời trước khi sửa. Cảm xúc có chữ ký (`shore-group-reaction/1`) vì máy chủ chuyển hộ.
+  - **Không đi vòng**: trong nhóm trên máy chủ, thành viên không nhận tin gửi thẳng từ thành viên khác, nên người bị loại không chen được tin.
+  - **Người vào sau** thấy mọi tin còn giữ (hiện là đã đọc, không báo). Sửa nhóm › "Người mới chỉ thấy tin từ lúc vào nhóm" đổi lại (lệnh `history`; chủ nhóm và chủ nhóm phụ).
+  - **Thời hạn**: GPO `GroupServerMessageDays` trên máy chủ; không đặt thì giữ vĩnh viễn. Dọn mỗi giờ. Thành viên vẫn giữ tin đã nhận.
+  - Hạn chế: "Đã nhận" / "Đã xem" không có chữ ký của người đọc, nên máy chủ có thể báo sai. Máy chủ giấu tin **mới nhất** của một người thì chỉ lộ khi người đó nhắn tin tiếp theo. Thành viên cài lại máy và phục hồi danh tính lấy lại được tin chữ của mình, không lấy lại được tin thoại của mình.
 
 ### 5.4 File
 
@@ -126,7 +136,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
 ### 5.5 Máy chủ tắt
 
 - Nhóm có máy chủ **chỉ đọc**: ô soạn khóa ("Máy chủ nhóm đang offline"), như "Chỉ nhắn khi Host online" bây giờ. Không quay về P2P.
-- Về online thì mọi máy lấy phần thiếu theo `seq`, không mất gì.
+- Về online thì mọi máy lấy phần thiếu theo `seq`, không mất gì. Tin đã soạn trước lúc máy chủ tắt nằm "Chờ gửi" rồi tự đi.
 
 ### 5.6 Bảo mật
 
@@ -150,7 +160,7 @@ Nhóm P2P giữ là P2P. Muốn lên máy chủ thì tạo nhóm mới trên má
 | **G1** ✅ (2026-12-20) | Nhóm P2P: bỏ chuyển hộ (§4), quyền tải file nhóm chỉ theo thành viên, hỏi lại trước khi gửi file vào nhóm. Sửa [16](16-group-chat.md) và [ADR-016](decisions.md) | Không |
 | **G2** ✅ (2026-12-20) | `Shore.Server`: chạy Engine không giao diện, Windows Service; GPO `GroupServerAddresses`, cap `group-server`; Chẩn đoán hiện trạng thái máy chủ | Không |
 | **G3** ✅ (2026-12-20) | Nhóm có máy chủ: tạo, lệnh chủ nhóm ký, chủ nhóm phụ, danh sách do máy chủ ký, long-poll; giao diện PC và điện thoại; ô soạn khóa tới G4 | G2 |
-| **G4** | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
+| **G4** ✅ (2026-12-22) | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
 | **G5** | File qua máy chủ: tải lên, tải về, hạn và hạn mức, người vào sau thấy file còn hạn | G3; §9 Q1 |
 | **G6** | Thử thật: máy chủ là laptop (cài MSI), PC + OPPO + Nubia; tắt máy chủ giữa chừng; một điện thoại offline qua đêm; loại người khi chủ nhóm offline; file lớn khi người gửi đã tắt máy | G4, G5 |
 | **G7** | Mã hóa đầu-cuối cho nhóm có máy chủ: khóa nhóm, xoay khóa khi có người rời hay bị loại, người mới nhận khóa cho phần lịch sử được thấy; máy chủ chỉ giữ bản mã. Thiết kế riêng trước khi làm (§9 Q4) | G6 |

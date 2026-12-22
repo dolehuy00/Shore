@@ -964,7 +964,7 @@ public sealed class GroupChatTests : IAsyncLifetime
     }
 
     /// <summary>A tone recorded as the microphone would deliver it.</summary>
-    private static VoiceNote Voice(int seconds)
+    internal static VoiceNote Voice(int seconds)
     {
         var recorder = new VoiceRecorder();
         float[] frame = new float[AudioStreamFormat.FrameValues];

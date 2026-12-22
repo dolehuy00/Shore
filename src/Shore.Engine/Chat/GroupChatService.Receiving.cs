@@ -18,11 +18,19 @@ public sealed partial class GroupChatService
         : !groups.IsMember(groupId, caller) ? PeerResponse.Problem(HttpStatusCode.Forbidden, ApiErrorCodes.NotMember)
         : null;
 
+    /// <summary>A member sent us directly what goes through the group server: not a way around it, e.g. for someone removed.</summary>
+    private static PeerResponse FromMember() => PeerResponse.Problem(HttpStatusCode.NotFound, ApiErrorCodes.NotFound);
+
     internal async Task<PeerResponse> HandleMessageAsync(DeviceId caller, string groupId, GroupChatMessageBody body)
     {
         if (Refusal(caller, groupId) is { } refusal)
         {
             return refusal;
+        }
+
+        if (IsOnServer(groupId))
+        {
+            return FromMember();
         }
 
         // "Chỉ nhắn khi Host online": our member list may be behind. Recalls and receipts still come: they only take away.
@@ -39,6 +47,11 @@ public sealed partial class GroupChatService
         if (body.AuthorId != caller.Value || !IsValid(groupId, body, caller, caller))
         {
             return PeerResponse.Problem(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest);
+        }
+
+        if (IsServerOf(groupId))
+        {
+            return Answer(await log.AddMessageAsync(groupId, caller, body));
         }
 
         await StoreReceivedAsync(groupId, body, caller);
@@ -65,7 +78,7 @@ public sealed partial class GroupChatService
 
         var content = new GroupChatContent(
             groupId, body.Id, author, body.SentAt.ToUnixTimeMilliseconds(), body.Kind, body.Text, body.DurationMs ?? 0, body.Wave, body.Audio,
-            body.ReplyTo, body.Mentions);
+            body.ReplyTo, body.Mentions, body.Number ?? 0);
         // Edited (docs/18-chat-extras.md §5): its signed edit stands for it; the message's own signature had the words before.
         if (body.EditSig is not null
                 ? body.Kind != ChatKinds.Text || body.EditedAt is not { } editedAt
@@ -82,8 +95,11 @@ public sealed partial class GroupChatService
     /// <summary>
     /// Stores a checked message from its author, unless here already. One from before "Xóa hội thoại" only leaves its id.
     /// </summary>
-    private async Task StoreReceivedAsync(string groupId, GroupChatMessageBody body, DeviceId author)
+    /// <param name="seq">Its place in a group server's log.</param>
+    /// <param name="history">From before we joined, or ours: nothing to read or notify of.</param>
+    private async Task StoreReceivedAsync(string groupId, GroupChatMessageBody body, DeviceId author, long seq = 0, bool history = false)
     {
+        bool mine = author == engine.Identity.DeviceId;
         string id = Guid.ParseExact(body.Id, "N").ToString("N");
         long sentAt = body.SentAt.ToUnixTimeMilliseconds();
         long now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
@@ -116,8 +132,8 @@ public sealed partial class GroupChatService
 
         string name = body.AuthorName is { Length: > 0 } n ? n.Length > PresenceCodec.MaxNameLength ? n[..PresenceCodec.MaxNameLength] : n : author.ShortForm;
         var message = new GroupChatMessage(
-            groupId, id, author, name, false, body.Kind, cleared ? null : body.Text, body.SentAt,
-            cleared ? ChatMessageState.Read : ChatMessageState.Unread, cleared ? 0 : body.DurationMs ?? 0, cleared ? null : body.Wave, path,
+            groupId, id, author, name, mine, body.Kind, cleared ? null : body.Text, body.SentAt,
+            cleared || history ? ChatMessageState.Read : ChatMessageState.Unread, cleared ? 0 : body.DurationMs ?? 0, cleared ? null : body.Wave, path,
             ReplyTo: body.ReplyTo, Mentions: body.Mentions, EditedAt: body.EditSig is null ? null : body.EditedAt);
         // As it came (duration and waveform of any kind), with the signature it was checked by.
         int added = await connection.ExecuteAsync(
@@ -125,9 +141,9 @@ public sealed partial class GroupChatService
             INSERT INTO ChatGroups (GroupId, Name) VALUES (@groupId, @groupName) ON CONFLICT (GroupId) DO UPDATE SET Name = excluded.Name;
             INSERT OR IGNORE INTO ChatGroupMessages
               (GroupId, Id, AuthorId, AuthorName, AuthorKey, Outgoing, Kind, Text, SentAt, ReceivedAt, State, DurationMs, Wave, VoicePath, Sig, Seq, Deleted,
-               ReplyTo, Mentions, EditedAt, EditSig)
-            VALUES (@groupId, @Id, @author, @AuthorName, @key, 0, @Kind, @Text, @sentAt, @now, @state, @durationMs, @Wave, @VoicePath, @sig, {NextSeq}, @cleared,
-                    @ReplyTo, @mentions, @editedAt, @editSig);
+               ReplyTo, Mentions, EditedAt, EditSig, Number, ServerSeq)
+            VALUES (@groupId, @Id, @author, @AuthorName, @key, @mine, @Kind, @Text, @sentAt, @now, @state, @durationMs, @Wave, @VoicePath, @sig, {NextSeq}, @cleared,
+                    @ReplyTo, @mentions, @editedAt, @editSig, @number, @seq);
             """,
             new
             {
@@ -135,7 +151,7 @@ public sealed partial class GroupChatService
                 key = body.AuthorKey, message.Kind, message.Text, sentAt, now, state = message.State == ChatMessageState.Read ? "read" : "unread",
                 durationMs = cleared ? null : body.DurationMs, message.Wave, message.VoicePath, sig = body.Sig, cleared, message.ReplyTo,
                 mentions = ChatReplies.Join(body.Mentions), editedAt = body.EditSig is null ? null : body.EditedAt?.ToUnixTimeMilliseconds(),
-                editSig = body.EditSig,
+                editSig = body.EditSig, mine, number = body.Number ?? 0, seq,
             });
 
         // The first statement always changes a row; the message is new only when the second did too.
@@ -145,9 +161,12 @@ public sealed partial class GroupChatService
             return;
         }
 
-        usage.AddMessage(author, sent: false);
         Changed?.Invoke(this, groupId);
-        Received?.Invoke(this, message);
+        if (!history)
+        {
+            usage.AddMessage(author, sent: false);
+            Received?.Invoke(this, message);
+        }
     }
 
     internal async Task<PeerResponse> HandleEditAsync(DeviceId caller, string groupId, GroupChatEditBody body)
@@ -166,6 +185,16 @@ public sealed partial class GroupChatService
         if (!Guid.TryParseExact(body.Id, "N", out Guid id) || text is not { Length: > 0 and <= ChatService.MaxTextLength } || body.Sig is null)
         {
             return PeerResponse.Problem(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest);
+        }
+
+        if (IsServerOf(groupId))
+        {
+            return Answer(await log.EditAsync(groupId, caller, body with { Id = id.ToString("N") }));
+        }
+
+        if (IsOnServer(groupId))
+        {
+            return FromMember();
         }
 
         bool changed;
@@ -197,7 +226,7 @@ public sealed partial class GroupChatService
         long at = editedAt.ToUnixTimeMilliseconds();
         if (found is not [var message] || message.AuthorId != author.Value || at <= (message.EditedAt ?? long.MinValue)
             || !GroupChatSignature.VerifyEdit(message.AuthorKey, sig, new GroupChatContent(
-                groupId, id, author, message.SentAt, ChatKinds.Text, text, 0, null, null, message.ReplyTo, ChatReplies.Split(message.Mentions)), at))
+                groupId, id, author, message.SentAt, ChatKinds.Text, text, 0, null, null, message.ReplyTo, ChatReplies.Split(message.Mentions), message.Number), at))
         {
             return false;
         }
@@ -226,32 +255,53 @@ public sealed partial class GroupChatService
             return PeerResponse.Problem(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest);
         }
 
-        string id = parsed.ToString("N");
+        body = body with { Id = parsed.ToString("N") };
+        if (IsServerOf(groupId))
+        {
+            if (!GroupChatSignature.VerifyReaction(groupId, caller, body))
+            {
+                return Answer(GroupLogResult.Invalid);
+            }
+
+            await log.ReactAsync(groupId, caller, body);
+        }
+        else if (IsOnServer(groupId))
+        {
+            return FromMember();
+        }
+        else
+        {
+            await StoreReactionAsync(groupId, caller, body, history: false);
+        }
+
+        return PeerResponse.Empty(HttpStatusCode.NoContent);
+    }
+
+    private async Task StoreReactionAsync(string groupId, DeviceId reactor, ChatReactionBody body, bool history)
+    {
         bool ours;
         bool stored;
         await using (SqliteConnection connection = await database.OpenAsync())
         {
-            if (!await IsReactableAsync(connection, groupId, id))
+            if (!await IsReactableAsync(connection, groupId, body.Id))
             {
-                return PeerResponse.Empty(HttpStatusCode.NoContent);
+                return;
             }
 
             ours = await connection.ExecuteScalarAsync<long>(
-                "SELECT Outgoing FROM ChatGroupMessages WHERE GroupId = @groupId AND Id = @id;", new { groupId, id }) != 0;
+                "SELECT Outgoing FROM ChatGroupMessages WHERE GroupId = @groupId AND Id = @Id;", new { groupId, body.Id }) != 0;
             stored = await ChatReactions.Groups.StoreAsync(
-                connection, groupId, id, caller, body.Emoji, body.At.ToUnixTimeMilliseconds(), unseen: ours && body.Emoji is not null);
+                connection, groupId, body.Id, reactor, body.Emoji, body.At.ToUnixTimeMilliseconds(), unseen: ours && !history && body.Emoji is not null);
         }
 
         if (stored)
         {
             Changed?.Invoke(this, groupId);
-            if (ours && body.Emoji is { } emoji)
+            if (ours && !history && body.Emoji is { } emoji)
             {
-                Reacted?.Invoke(this, new GroupChatReaction(groupId, new ChatReaction(id, caller, emoji, body.At, Unseen: true)));
+                Reacted?.Invoke(this, new GroupChatReaction(groupId, new ChatReaction(body.Id, reactor, emoji, body.At, Unseen: true)));
             }
         }
-
-        return PeerResponse.Empty(HttpStatusCode.NoContent);
     }
 
     internal async Task<PeerResponse> HandleReceiptAsync(DeviceId caller, string groupId, ChatReceiptBody body)
@@ -259,6 +309,11 @@ public sealed partial class GroupChatService
         if (Refusal(caller, groupId) is { } refusal)
         {
             return refusal;
+        }
+
+        if (IsServerOf(groupId) || IsOnServer(groupId))
+        {
+            return FromMember();
         }
 
         if (!Guid.TryParseExact(body.ReadUpTo, "N", out Guid upTo))
@@ -296,10 +351,21 @@ public sealed partial class GroupChatService
             return PeerResponse.Problem(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest);
         }
 
+        if (IsServerOf(groupId))
+        {
+            return await TakeRecallsAsync(caller, groupId, [.. body.Recalls.Select(r => r with { Id = Guid.ParseExact(r.Id, "N").ToString("N") })]);
+        }
+
         // Offers are the caller's own: the inbox only knows them under its id.
         if (offerIds.Count > 0)
         {
             await inbox.HandleRecalledAsync(caller, [.. offerIds.Select(id => Guid.ParseExact(id, "N").ToString("N"))]);
+        }
+
+        // Files go from member to member on a group server too, until they are kept there (G5); messages do not.
+        if (IsOnServer(groupId))
+        {
+            return body.Recalls.Count == 0 ? PeerResponse.Empty(HttpStatusCode.NoContent) : FromMember();
         }
 
         List<string?> files = [];
@@ -327,11 +393,11 @@ public sealed partial class GroupChatService
     /// </summary>
     private static async Task<bool> ApplyRecallAsync(SqliteConnection connection, string groupId, string id, DeviceId author, byte[] sig, List<string?> files)
     {
-        var found = (await connection.QueryAsync<(string AuthorId, byte[] AuthorKey, long SentAt, string? VoicePath)>(
-            "SELECT AuthorId, AuthorKey, SentAt, VoicePath FROM ChatGroupMessages WHERE GroupId = @groupId AND Id = @id AND Outgoing = 0 AND Kind <> 'recalled' AND Deleted = 0;",
+        var found = (await connection.QueryAsync<(string AuthorId, byte[] AuthorKey, long SentAt, string? VoicePath, long Number)>(
+            "SELECT AuthorId, AuthorKey, SentAt, VoicePath, Number FROM ChatGroupMessages WHERE GroupId = @groupId AND Id = @id AND Outgoing = 0 AND Kind <> 'recalled' AND Deleted = 0;",
             new { groupId, id })).ToList();
         if (found is not [var message] || message.AuthorId != author.Value
-            || !GroupChatSignature.VerifyRecall(message.AuthorKey, sig, groupId, id, author, message.SentAt))
+            || !GroupChatSignature.VerifyRecall(message.AuthorKey, sig, groupId, id, author, message.SentAt, message.Number))
         {
             return false;
         }

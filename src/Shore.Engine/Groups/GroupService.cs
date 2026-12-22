@@ -48,6 +48,8 @@ public sealed partial class GroupService(
     ShoreEngine engine,
     SettingsService settings,
     EngineOptions options,
+    GroupServerLog chatLog,
+    GroupChatService chat,
     TimeProvider timeProvider,
     ILogger<GroupService> logger) : BackgroundService
 {
@@ -364,30 +366,42 @@ public sealed partial class GroupService(
     /// after <paramref name="since"/>), the state of its join request otherwise. Null (404) for anyone else, which is
     /// also how removed members and members of a closed group find out.
     /// </summary>
-    internal async Task<GroupStateResponse?> GetStateAsync(DeviceId caller, string groupId, long since, TimeSpan wait, CancellationToken cancellationToken)
+    /// <param name="chat">On a group server: how far the caller has the group's messages; news of those ends the wait too.</param>
+    internal async Task<GroupStateResponse?> GetStateAsync(
+        DeviceId caller, string groupId, long since, TimeSpan wait, CancellationToken cancellationToken, long? chat = null)
     {
-        Task signal;
-        lock (gate)
+        long started = timeProvider.GetTimestamp();
+        while (true)
         {
-            signal = SignalFor(groupId).Task;
-        }
+            Task signal;
+            lock (gate)
+            {
+                signal = SignalFor(groupId).Task;
+            }
 
-        GroupStateResponse? state = BuildState(caller, groupId);
-        bool unchanged = state is { Status: GroupStatus.Pending } || (state is { Status: GroupStatus.Member } && state.Version == since);
-        if (!unchanged || wait <= TimeSpan.Zero)
-        {
-            return state;
-        }
+            GroupStateResponse? state = BuildState(caller, groupId);
+            bool news = chat is { } after && state is { Status: GroupStatus.Member, Owners: not null } && await chatLog.HasNewsAsync(groupId, caller, after);
+            bool unchanged = state is { Status: GroupStatus.Pending } || (state is { Status: GroupStatus.Member } && state.Version == since);
+            if (unchanged && news)
+            {
+                // Often, and to every member: without the list they have.
+                return state! with { Members = [], Roster = null, Requests = null, Chat = true };
+            }
 
-        try
-        {
-            await signal.WaitAsync(wait, cancellationToken);
-        }
-        catch (TimeoutException)
-        {
-        }
+            TimeSpan left = wait - timeProvider.GetElapsedTime(started);
+            if (!unchanged || left <= TimeSpan.Zero)
+            {
+                return news ? state! with { Chat = true } : state;
+            }
 
-        return BuildState(caller, groupId);
+            try
+            {
+                await signal.WaitAsync(left, cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+            }
+        }
     }
 
     /// <summary>The caller leaves the group or withdraws its join request.</summary>
@@ -537,6 +551,7 @@ public sealed partial class GroupService(
             }
 
             directory.Changed += OnPeerChanged;
+            chatLog.Added += OnChatAdded;
 
             using var timer = new PeriodicTimer(Tick);
             do
@@ -560,6 +575,7 @@ public sealed partial class GroupService(
         finally
         {
             directory.Changed -= OnPeerChanged;
+            chatLog.Added -= OnChatAdded;
             Task[] running;
             lock (gate)
             {
@@ -578,9 +594,11 @@ public sealed partial class GroupService(
         {
             try
             {
+                long after = await chat.GetServerCursorAsync(groupId);
                 using HttpResponseMessage response = await client.SendAsync(
                     group.HostId,
-                    b => new HttpRequestMessage(HttpMethod.Get, new Uri(b, string.Create(CultureInfo.InvariantCulture, $"groups/{groupId}/state?since={since}&wait={(int)PollWait.TotalSeconds}"))),
+                    b => new HttpRequestMessage(HttpMethod.Get, new Uri(b, string.Create(
+                        CultureInfo.InvariantCulture, $"groups/{groupId}/state?since={since}&wait={(int)PollWait.TotalSeconds}&chat={after}"))),
                     PollWait + RequestTimeout,
                     stoppingToken);
                 GroupStateResponse state = await PeerClient.ReadAsync<GroupStateResponse>(response, stoppingToken);
@@ -594,10 +612,14 @@ public sealed partial class GroupService(
                             await store.SetHostOffsetAsync(groupId, hostNow - timeProvider.GetUtcNow());
                         }
 
-                        await ApplyAsync(group, state);
-                        if (state.Owners is not null)
+                        // Without members: only messages are new.
+                        if (state.Members.Count > 0)
                         {
-                            TakeRequests(groupId, state);
+                            await ApplyAsync(group, state);
+                            if (state.Owners is not null)
+                            {
+                                TakeRequests(groupId, state);
+                            }
                         }
 
                         if (state.Roster is { } roster && !await AdoptRosterAsync(groupId, roster))
@@ -607,6 +629,11 @@ public sealed partial class GroupService(
 
                         await store.MarkSyncedAsync(groupId);
                         since = state.Version;
+                        if (store.Get(groupId) is { IsOnServer: true } onServer)
+                        {
+                            await chat.OnServerAnsweredAsync(onServer, state.Chat == true, stoppingToken);
+                        }
+
                         break;
                     case GroupStatus.Declined:
                         await EndAsync(group, L.F("Host không đồng ý cho bạn vào nhóm \"{0}\".", group.Name));
@@ -668,9 +695,13 @@ public sealed partial class GroupService(
         string name = ValidName(state.Name, fallback: true);
         IReadOnlyList<DeviceId>? owners = Owners(state.Owners);
         Group current = store.Get(group.Id) ?? group;
-        if (current.Role != GroupRole.Member || current.Name != name || !current.Members.SequenceEqual(members) || !SameOwners(current.Owners, owners))
+        if (current.Role != GroupRole.Member || current.Name != name || !current.Members.SequenceEqual(members) || !SameOwners(current.Owners, owners)
+            || current.NewFromJoin != (state.NewFromJoin == true))
         {
-            await store.SaveAsync(current with { Name = name, Role = GroupRole.Member, Members = members, Owners = owners });
+            await store.SaveAsync(current with
+            {
+                Name = name, Role = GroupRole.Member, Members = members, Owners = owners, NewFromJoin = state.NewFromJoin == true,
+            });
             if (current.Role == GroupRole.Pending)
             {
                 Notice?.Invoke(this, new GroupNotice(name, L.F("Bạn đã vào nhóm \"{0}\".", name)));
@@ -1007,7 +1038,8 @@ public sealed partial class GroupService(
             group.IsOwner(caller)
                 ? [.. store.GetRequests(groupId).Where(r => r.State == JoinRequestState.Pending)
                     .Select(r => new GroupRequestEntry(r.PeerId.Value, r.Name, r.Host, r.Note, r.RequestedAt))]
-                : null);
+                : null,
+            group.IsOnServer ? group.NewFromJoin : null);
         }
 
         return store.GetRequest(groupId, caller)?.State switch
@@ -1025,6 +1057,11 @@ public sealed partial class GroupService(
             if (group.Members.Count >= MaxMembers)
             {
                 throw new InvalidOperationException(L.F("Nhóm đã đủ {0} thành viên.", MaxMembers));
+            }
+
+            if (group.IsOnServer)
+            {
+                await chatLog.JoinedAsync(group.Id, peer);
             }
 
             await store.SaveAsync(group with { Members = [.. group.Members, new GroupMember(peer, name, false)] });
@@ -1115,6 +1152,16 @@ public sealed partial class GroupService(
         lock (gate)
         {
             return versions.TryGetValue(groupId, out long version) ? version : versions[groupId] = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        }
+    }
+
+    /// <summary>On a group server: messages for some member, so waiting polls look.</summary>
+    private void OnChatAdded(object? sender, string groupId)
+    {
+        lock (gate)
+        {
+            SignalFor(groupId).TrySetResult();
+            signals.Remove(groupId);
         }
     }
 

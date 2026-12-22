@@ -10,7 +10,7 @@
 
 ## 1. Mục tiêu
 
-Thành viên một **Nhóm** nhắn cho cả nhóm văn bản và tin nhắn thoại, trên máy tính và điện thoại. Không có server: tin đi thẳng giữa các máy thành viên. Từ G1 (2026-12-20) thành viên không chuyển tin hộ nhau: tin tới khi tác giả và người nhận cùng online. Nhóm cần không lỡ tin thì dùng máy chủ nhóm ([23](23-group-server.md), chưa làm).
+Thành viên một **Nhóm** nhắn cho cả nhóm văn bản và tin nhắn thoại, trên máy tính và điện thoại. Không có server: tin đi thẳng giữa các máy thành viên. Từ G1 (2026-12-20) thành viên không chuyển tin hộ nhau: tin tới khi tác giả và người nhận cùng online. Nhóm cần không lỡ tin thì dùng máy chủ nhóm ([23 §5.3](23-group-server.md), G4).
 
 | Có | Không (để sau hoặc không làm) |
 |---|---|

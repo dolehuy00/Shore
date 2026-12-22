@@ -220,9 +220,19 @@ public sealed partial class GroupsViewModel : ObservableObject
         if (store.Get(card.Id) is { IsOnServer: true })
         {
             // No "Chỉ nhắn khi Host online" there: the server is the Host.
-            if (await dialogs.PromptAsync(L.T("Sửa nhóm"), L.T("Tên nhóm:"), card.Name) is { } name && !string.IsNullOrWhiteSpace(name))
+            if (await dialogs.PromptWithOptionAsync(
+                    L.T("Sửa nhóm"), L.T("Tên nhóm:"), card.Name, ChatViewModel.NewFromJoinText, store.Get(card.Id)!.NewFromJoin) is { } changed
+                && !string.IsNullOrWhiteSpace(changed.Text))
             {
-                await RunAsync(L.T("Không sửa được nhóm"), () => groups.RenameAsync(card.Id, name));
+                await RunAsync(L.T("Không sửa được nhóm"), async () =>
+                {
+                    if (changed.Text.Trim() != card.Name)
+                    {
+                        await groups.RenameAsync(card.Id, changed.Text);
+                    }
+
+                    await groups.SetNewFromJoinAsync(card.Id, changed.Option);
+                });
             }
 
             return;
@@ -549,7 +559,7 @@ public sealed partial class GroupCardViewModel(string id, GroupsViewModel owner)
             ? $"Host: {hostName}"
             : L.F("Host: {0} · {1} thành viên · {2} online", hostName, group.Members.Count, Members.Count(m => m.IsOnline));
         StatusText = IsPending ? group.IsOnServer ? L.T("Đang chờ chủ nhóm duyệt yêu cầu của bạn.") : L.T("Đang chờ Host duyệt yêu cầu của bạn.")
-            : group.IsOnServer && hostReachable == false ? L.T("Máy chủ nhóm offline: vẫn gửi file cho nhau được, chỉ chưa vào/ra thành viên được.")
+            : group.IsOnServer && hostReachable == false ? L.T("Máy chủ nhóm offline: vẫn gửi file cho nhau được, chưa nhắn tin và vào/ra thành viên được.")
             : !IsHost && hostReachable == false ? L.T("Host offline: vẫn gửi file cho nhau được, chỉ chưa vào/ra thành viên được.")
             : null;
         return this;

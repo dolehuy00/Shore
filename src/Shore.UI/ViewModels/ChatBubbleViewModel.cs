@@ -270,6 +270,7 @@ public sealed partial class ChatBubbleViewModel(string id, ChatViewModel owner) 
         string? state = !message.Outgoing || message.Kind == ChatKinds.Recalled ? null
             : message.State == ChatMessageState.Pending ? L.T("Chờ gửi")
             : message.State == ChatMessageState.Failed ? L.T("Không gửi được")
+            : message.State == ChatMessageState.Sent ? L.T("Đã lên máy chủ")
             : reached is { Count: > 0 } all
                 ? all.Any(d => d.State == GroupDeliveryState.Read)
                     ? L.F("Đã xem {0}/{1}", all.Count(d => d.State == GroupDeliveryState.Read), all.Count)

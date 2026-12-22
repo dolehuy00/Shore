@@ -8,9 +8,10 @@ namespace Shore.Engine.Chat;
 
 /// <summary>What a group message's signature covers (docs/16-group-chat.md §3.5).</summary>
 /// <param name="ReplyTo">With <paramref name="Mentions"/>, signed only by version 2 (docs/18-chat-extras.md §2).</param>
+/// <param name="Number">On a group server: signed by version 3, with all of version 2; 0 in a P2P group.</param>
 internal readonly record struct GroupChatContent(
     string GroupId, string Id, DeviceId Author, long SentAtMs, string Kind, string? Text, int DurationMs, byte[]? Wave, byte[]? Audio,
-    string? ReplyTo = null, IReadOnlyList<string>? Mentions = null)
+    string? ReplyTo = null, IReadOnlyList<string>? Mentions = null, long Number = 0)
 {
     /// <summary>Has what only version 2 signs, which versions without <c>chat2</c> cannot check.</summary>
     public bool IsVersion2 => ReplyTo is not null || Mentions is not null;
@@ -28,8 +29,14 @@ internal static class GroupChatSignature
 
     /// <summary>Version 1 and then the reply and the mentions; a message with neither is still signed as version 1.</summary>
     private const string MessagePurpose2 = "shore-group-chat/2";
+
+    /// <summary>On a group server: version 2 and then the author's number of the message (docs/23-group-server.md §5.3).</summary>
+    private const string MessagePurpose3 = "shore-group-chat/3";
     private const string RecallPurpose = "shore-group-recall/1";
+    private const string RecallPurpose2 = "shore-group-recall/2";
     private const string EditPurpose = "shore-group-edit/1";
+    private const string EditPurpose2 = "shore-group-edit/2";
+    private const string ReactionPurpose = "shore-group-reaction/1";
     private const string RosterPurpose = "shore-group-roster/1";
 
     /// <summary>A member list with owners (a group on a group server): a different purpose, so neither passes for the other.</summary>
@@ -43,11 +50,19 @@ internal static class GroupChatSignature
         Verify(authorKey, sig, content.Author, MessageBytes(content));
 
     /// <summary>Signs taking a message back; its time is in it, so whoever passes the recall on cannot move it.</summary>
-    public static byte[] SignRecall(ECDsa key, string groupId, string id, DeviceId author, long sentAtMs) =>
-        key.SignData(RecallBytes(groupId, id, author, sentAtMs), HashAlgorithmName.SHA256);
+    /// <param name="number">On a group server, the message's; 0 in a P2P group.</param>
+    public static byte[] SignRecall(ECDsa key, string groupId, string id, DeviceId author, long sentAtMs, long number = 0) =>
+        key.SignData(RecallBytes(groupId, id, author, sentAtMs, number), HashAlgorithmName.SHA256);
 
-    public static bool VerifyRecall(byte[] authorKey, byte[] sig, string groupId, string id, DeviceId author, long sentAtMs) =>
-        Verify(authorKey, sig, author, RecallBytes(groupId, id, author, sentAtMs));
+    public static bool VerifyRecall(byte[] authorKey, byte[] sig, string groupId, string id, DeviceId author, long sentAtMs, long number = 0) =>
+        Verify(authorKey, sig, author, RecallBytes(groupId, id, author, sentAtMs, number));
+
+    /// <summary>Signs a reaction that a group server passes on, so it cannot make one up.</summary>
+    public static byte[] SignReaction(ECDsa key, string groupId, DeviceId reactor, ChatReactionBody reaction) =>
+        key.SignData(ReactionBytes(groupId, reactor, reaction), HashAlgorithmName.SHA256);
+
+    public static bool VerifyReaction(string groupId, DeviceId reactor, ChatReactionBody reaction) =>
+        reaction is { Key.Length: > 0, Sig.Length: > 0 } && Verify(reaction.Key, reaction.Sig, reactor, ReactionBytes(groupId, reactor, reaction));
 
     /// <summary>
     /// Signs new words for a text message (docs/18-chat-extras.md §5): with everything else its own signature covers, so
@@ -93,7 +108,7 @@ internal static class GroupChatSignature
     private static byte[] MessageBytes(GroupChatContent c)
     {
         using var stream = new MemoryStream();
-        Write(stream, c.IsVersion2 ? MessagePurpose2 : MessagePurpose);
+        Write(stream, c.Number > 0 ? MessagePurpose3 : c.IsVersion2 ? MessagePurpose2 : MessagePurpose);
         Write(stream, c.GroupId);
         Write(stream, c.Id);
         Write(stream, c.Author.Value);
@@ -103,7 +118,7 @@ internal static class GroupChatSignature
         Write(stream, (long)c.DurationMs);
         Write(stream, c.Wave ?? []);
         Write(stream, c.Audio is { } audio ? SHA256.HashData(audio) : []);
-        if (c.IsVersion2)
+        if (c.IsVersion2 || c.Number > 0)
         {
             Write(stream, c.ReplyTo ?? "");
             Write(stream, (long)(c.Mentions?.Count ?? 0));
@@ -113,13 +128,18 @@ internal static class GroupChatSignature
             }
         }
 
+        if (c.Number > 0)
+        {
+            Write(stream, c.Number);
+        }
+
         return stream.ToArray();
     }
 
     private static byte[] EditBytes(GroupChatContent c, long editedAtMs)
     {
         using var stream = new MemoryStream();
-        Write(stream, EditPurpose);
+        Write(stream, c.Number > 0 ? EditPurpose2 : EditPurpose);
         Write(stream, c.GroupId);
         Write(stream, c.Id);
         Write(stream, c.Author.Value);
@@ -133,17 +153,39 @@ internal static class GroupChatSignature
         }
 
         Write(stream, editedAtMs);
+        if (c.Number > 0)
+        {
+            Write(stream, c.Number);
+        }
+
         return stream.ToArray();
     }
 
-    private static byte[] RecallBytes(string groupId, string id, DeviceId author, long sentAtMs)
+    private static byte[] RecallBytes(string groupId, string id, DeviceId author, long sentAtMs, long number)
     {
         using var stream = new MemoryStream();
-        Write(stream, RecallPurpose);
+        Write(stream, number > 0 ? RecallPurpose2 : RecallPurpose);
         Write(stream, groupId);
         Write(stream, id);
         Write(stream, author.Value);
         Write(stream, sentAtMs);
+        if (number > 0)
+        {
+            Write(stream, number);
+        }
+
+        return stream.ToArray();
+    }
+
+    private static byte[] ReactionBytes(string groupId, DeviceId reactor, ChatReactionBody reaction)
+    {
+        using var stream = new MemoryStream();
+        Write(stream, ReactionPurpose);
+        Write(stream, groupId);
+        Write(stream, reactor.Value);
+        Write(stream, reaction.Id);
+        Write(stream, reaction.Emoji ?? "");
+        Write(stream, reaction.At.ToUnixTimeMilliseconds());
         return stream.ToArray();
     }
 

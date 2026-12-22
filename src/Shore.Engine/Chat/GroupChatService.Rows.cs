@@ -46,6 +46,13 @@ public sealed partial class GroupChatService
 
         public byte[]? EditSig { get; init; }
 
+        /// <summary>On a group server: its author's number of it; 0 otherwise.</summary>
+        public long Number { get; init; }
+
+        /// <summary>What its signature covers.</summary>
+        public GroupChatContent Content(byte[]? audio) => new(
+            GroupId, Id, DeviceId.Parse(AuthorId), SentAt, Kind, Text, (int)(DurationMs ?? 0), Wave, audio, ReplyTo, ChatReplies.Split(Mentions), Number);
+
         /// <summary>Ours take their state from the deliveries; with none left (everyone gone), it reached whom it could.</summary>
         public GroupChatMessage ToMessage(Dictionary<(string, string), ChatMessageState> outgoing) => new(
             GroupId, Id, DeviceId.Parse(AuthorId), AuthorName, Outgoing != 0, Kind, Text, FromMs(SentAt),
@@ -55,7 +62,7 @@ public sealed partial class GroupChatService
         /// <summary>As signed by its author, to send: an edited one with its signed edit.</summary>
         public GroupChatMessageBody ToBody(byte[]? audio) => new(
             Id, AuthorId, AuthorName, AuthorKey, FromMs(SentAt), Kind, Sig, Text, (int?)DurationMs, Wave, audio, ReplyTo, ChatReplies.Split(Mentions),
-            EditSig is null ? null : FromMs(EditedAt ?? 0), EditSig);
+            EditSig is null ? null : FromMs(EditedAt ?? 0), EditSig, Number > 0 ? Number : null);
     }
 
     private sealed class ConversationRow : MessageRow
@@ -69,6 +76,16 @@ public sealed partial class GroupChatService
 
     private sealed class DeliveryRow : MessageRow
     {
+        public static readonly string Select =
+            $"""
+            SELECT m.{Columns.Replace(", ", ", m.")}, d.RefusedAt,
+                   EXISTS (SELECT 1 FROM ChatGroupDeliveries q WHERE q.GroupId = d.GroupId AND q.Id = d.Id AND q.State = 'queued') AS ViaServer
+            FROM ChatGroupDeliveries d JOIN ChatGroupMessages m ON m.GroupId = d.GroupId AND m.Id = d.Id
+            """;
+
+        /// <summary>To a group server, for the members whose rows wait on it.</summary>
+        public long ViaServer { get; init; }
+
         public long? RefusedAt { get; init; }
     }
 

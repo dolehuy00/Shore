@@ -28,6 +28,9 @@ public enum GroupDeliveryState
 
     /// <summary>A version without group messages.</summary>
     Old,
+
+    /// <summary>On the group server, not with this member yet.</summary>
+    Sent,
 }
 
 /// <param name="Author">Who wrote it; this device when <paramref name="Outgoing"/>.</param>
@@ -78,7 +81,7 @@ public sealed partial class GroupChatService : BackgroundService
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
 
     private const string Columns =
-        "GroupId, Id, AuthorId, AuthorName, AuthorKey, Outgoing, Kind, Text, SentAt, State, DurationMs, Wave, VoicePath, Sig, OutOfGroup, ReplyTo, Mentions, EditedAt, EditSig";
+        "GroupId, Id, AuthorId, AuthorName, AuthorKey, Outgoing, Kind, Text, SentAt, State, DurationMs, Wave, VoicePath, Sig, OutOfGroup, ReplyTo, Mentions, EditedAt, EditSig, Number";
 
     /// <summary>Ids per query when looking up how far ours got: SQLite takes at most 32 766 values in one.</summary>
     private const int OutgoingStatesBatch = 500;
@@ -102,6 +105,7 @@ public sealed partial class GroupChatService : BackgroundService
     private readonly OfferService offers;
     private readonly InboxService inbox;
     private readonly UsageStatsService usage;
+    private readonly GroupServerLog log;
     private readonly TimeProvider timeProvider;
     private readonly ILogger<GroupChatService> logger;
 
@@ -118,6 +122,7 @@ public sealed partial class GroupChatService : BackgroundService
         OfferService offers,
         InboxService inbox,
         UsageStatsService usage,
+        GroupServerLog log,
         TimeProvider timeProvider,
         ILogger<GroupChatService> logger)
     {
@@ -133,6 +138,7 @@ public sealed partial class GroupChatService : BackgroundService
         this.offers = offers;
         this.inbox = inbox;
         this.usage = usage;
+        this.log = log;
         this.timeProvider = timeProvider;
         this.logger = logger;
     }
@@ -194,7 +200,8 @@ public sealed partial class GroupChatService : BackgroundService
 
         if (!groups.CanChat(groupId))
         {
-            throw new InvalidOperationException(L.T("Nhóm này chỉ nhắn được khi Host online."));
+            throw new InvalidOperationException(
+                group.IsOnServer ? L.T("Máy chủ nhóm đang offline.") : L.T("Nhóm này chỉ nhắn được khi Host online."));
         }
 
         DeviceId[] recipients = [.. group.People.Select(m => m.DeviceId).Where(id => id != me)];
@@ -240,14 +247,23 @@ public sealed partial class GroupChatService : BackgroundService
                 },
                 transaction);
             await connection.ExecuteAsync(
-                "INSERT INTO ChatGroupDeliveries (GroupId, Id, PeerId, State) VALUES (@groupId, @id, @peer, 'pending');",
-                recipients.Select(peer => new { groupId, id, peer = peer.Value }),
+                "INSERT INTO ChatGroupDeliveries (GroupId, Id, PeerId, State) VALUES (@groupId, @id, @peer, @state);",
+                recipients.Select(peer => new { groupId, id, peer = peer.Value, state = group.IsOnServer ? "queued" : "pending" }),
                 transaction);
+            if (group.IsOnServer)
+            {
+                // Goes to the server alone; the members' rows say how far it got from there.
+                await connection.ExecuteAsync(
+                    "INSERT INTO ChatGroupDeliveries (GroupId, Id, PeerId, State) VALUES (@groupId, @id, @server, 'pending');",
+                    new { groupId, id, server = group.HostId.Value },
+                    transaction);
+            }
+
             await transaction.CommitAsync(cancellationToken);
         }
 
         Changed?.Invoke(this, groupId);
-        foreach (DeviceId peer in recipients)
+        foreach (DeviceId peer in group.IsOnServer ? [group.HostId] : recipients)
         {
             Kick(peer);
         }
@@ -361,6 +377,12 @@ public sealed partial class GroupChatService : BackgroundService
     /// <summary>Sends one of our messages to a member again, after it failed there.</summary>
     public async Task RetryAsync(string groupId, string id, DeviceId peer, CancellationToken cancellationToken)
     {
+        if (IsOnServer(groupId))
+        {
+            await RetryOnServerAsync(groups.Get(groupId)!, id, cancellationToken);
+            return;
+        }
+
         if (await WriteAsync(
                 """
                 UPDATE ChatGroupDeliveries SET State = 'pending', RefusedAt = NULL
@@ -385,6 +407,7 @@ public sealed partial class GroupChatService : BackgroundService
         {
             files = [.. await connection.QueryAsync<string?>(
                 "SELECT VoicePath FROM ChatGroupMessages WHERE GroupId = @groupId AND Id IN @ids AND VoicePath IS NOT NULL;", new { groupId, ids })];
+            await RecallUnansweredAsync(connection, groupId, ids);
             await connection.ExecuteAsync(
                 $"""
                 UPDATE ChatGroupMessages SET {Tombstone} WHERE GroupId = @groupId AND Id IN @ids;
@@ -409,6 +432,7 @@ public sealed partial class GroupChatService : BackgroundService
         {
             files = [.. await connection.QueryAsync<string?>(
                 "SELECT VoicePath FROM ChatGroupMessages WHERE GroupId = @groupId AND VoicePath IS NOT NULL;", new { groupId })];
+            await RecallUnansweredAsync(connection, groupId, null);
             await connection.ExecuteAsync(
                 $"""
                 UPDATE ChatGroupMessages SET {Tombstone} WHERE GroupId = @groupId;
@@ -443,6 +467,8 @@ public sealed partial class GroupChatService : BackgroundService
             return false;
         }
 
+        DeviceId[] told = IsOnServer(groupId) ? [groups.Get(groupId)!.HostId] : [.. others.Select(m => m.DeviceId)];
+
         await using (SqliteConnection connection = await database.OpenAsync(cancellationToken))
         {
             if (!await IsReactableAsync(connection, groupId, messageId))
@@ -454,13 +480,13 @@ public sealed partial class GroupChatService : BackgroundService
             await ChatReactions.Groups.StoreAsync(connection, groupId, messageId, me, emoji, at, unseen: false);
             await connection.ExecuteAsync(
                 "INSERT OR IGNORE INTO ChatGroupReactionsOut (GroupId, PeerId, MessageId) VALUES (@groupId, @peer, @messageId);",
-                others.Select(m => new { groupId, peer = m.DeviceId.Value, messageId }));
+                told.Select(peer => new { groupId, peer = peer.Value, messageId }));
         }
 
         Changed?.Invoke(this, groupId);
-        foreach (GroupMember member in others)
+        foreach (DeviceId peer in told)
         {
-            Kick(member.DeviceId);
+            Kick(peer);
         }
 
         return true;
@@ -502,6 +528,19 @@ public sealed partial class GroupChatService : BackgroundService
     public async Task<bool> EditAsync(string groupId, string id, string text, CancellationToken cancellationToken)
     {
         text = ChatService.CheckText(text);
+        await numbering.WaitAsync(cancellationToken);
+        try
+        {
+            return await EditNumberedAsync(groupId, id, text, cancellationToken);
+        }
+        finally
+        {
+            numbering.Release();
+        }
+    }
+
+    private async Task<bool> EditNumberedAsync(string groupId, string id, string text, CancellationToken cancellationToken)
+    {
         List<string> told;
         await using (SqliteConnection connection = await database.OpenAsync(cancellationToken))
         {
@@ -513,8 +552,10 @@ public sealed partial class GroupChatService : BackgroundService
                 return false;
             }
 
-            told = [.. await connection.QueryAsync<string>(
-                "SELECT PeerId FROM ChatGroupDeliveries WHERE GroupId = @groupId AND Id = @id AND State IN ('delivered', 'read');", new { groupId, id })];
+            // On a group server, one with a number may be there, answered or not.
+            told = IsOnServer(groupId) ? message.Number > 0 ? [groups.Get(groupId)!.HostId.Value] : []
+                : [.. await connection.QueryAsync<string>(
+                    "SELECT PeerId FROM ChatGroupDeliveries WHERE GroupId = @groupId AND Id = @id AND State IN ('delivered', 'read');", new { groupId, id })];
             // Edited before: its signed edit goes with it, whoever has it now.
             bool reached = told.Count > 0 || message.EditSig is not null;
             if (reached && timeProvider.GetUtcNow().ToUnixTimeMilliseconds() - message.SentAt > (long)ChatService.EditWindow.TotalMilliseconds)
@@ -544,7 +585,7 @@ public sealed partial class GroupChatService : BackgroundService
     {
         var content = new GroupChatContent(
             message.GroupId, message.Id, engine.Identity.DeviceId, message.SentAt, ChatKinds.Text, text, 0, null, null,
-            message.ReplyTo, ChatReplies.Split(message.Mentions));
+            message.ReplyTo, ChatReplies.Split(message.Mentions), message.Number);
         long editedAt = Math.Max(timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), (message.EditedAt ?? 0) + 1);
         using ECDsa privateKey = engine.Identity.Certificate.GetECDsaPrivateKey()!;
         if (edited)
@@ -568,6 +609,19 @@ public sealed partial class GroupChatService : BackgroundService
     /// </summary>
     public async Task RecallAsync(string groupId, IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
     {
+        await numbering.WaitAsync(cancellationToken);
+        try
+        {
+            await RecallNumberedAsync(groupId, ids, cancellationToken);
+        }
+        finally
+        {
+            numbering.Release();
+        }
+    }
+
+    private async Task RecallNumberedAsync(string groupId, IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
+    {
         DeviceId me = engine.Identity.DeviceId;
         List<string?> files;
         List<(string Id, string Peer)> told;
@@ -575,15 +629,15 @@ public sealed partial class GroupChatService : BackgroundService
         await using (SqliteConnection connection = await database.OpenAsync(cancellationToken))
         {
             long since = (timeProvider.GetUtcNow() - ChatService.RecallWindow).ToUnixTimeMilliseconds();
-            Dictionary<string, long> sentAts = (await connection.QueryAsync<(string Id, long SentAt)>(
+            Dictionary<string, (long SentAt, long Number)> found = (await connection.QueryAsync<(string Id, long SentAt, long Number)>(
                 """
-                SELECT Id, SentAt FROM ChatGroupMessages m
+                SELECT Id, SentAt, Number FROM ChatGroupMessages m
                 WHERE GroupId = @groupId AND Id IN @ids AND Outgoing = 1 AND Kind <> 'recalled' AND Deleted = 0
                   AND (SentAt >= @since OR NOT EXISTS (
                     SELECT 1 FROM ChatGroupDeliveries d WHERE d.GroupId = m.GroupId AND d.Id = m.Id AND d.State IN ('delivered', 'read')));
                 """,
-                new { groupId, ids, since })).ToDictionary(r => r.Id, r => r.SentAt);
-            List<string> mine = [.. sentAts.Keys];
+                new { groupId, ids, since })).ToDictionary(r => r.Id, r => (r.SentAt, r.Number));
+            List<string> mine = [.. found.Keys];
             if (mine.Count == 0)
             {
                 return;
@@ -593,21 +647,23 @@ public sealed partial class GroupChatService : BackgroundService
             {
                 foreach (string id in mine)
                 {
-                    sigs[id] = GroupChatSignature.SignRecall(privateKey, groupId, id, me, sentAts[id]);
+                    sigs[id] = GroupChatSignature.SignRecall(privateKey, groupId, id, me, found[id].SentAt, found[id].Number);
                 }
             }
 
             files = [.. await connection.QueryAsync<string?>(
                 "SELECT VoicePath FROM ChatGroupMessages WHERE GroupId = @groupId AND Id IN @mine AND VoicePath IS NOT NULL;", new { groupId, mine })];
-            told = [.. await connection.QueryAsync<(string, string)>(
-                "SELECT Id, PeerId FROM ChatGroupDeliveries WHERE GroupId = @groupId AND Id IN @mine AND State IN ('delivered', 'read');",
-                new { groupId, mine })];
+            // On a group server, one with a number may be there, answered or not.
+            told = IsOnServer(groupId) ? [.. mine.Where(id => found[id].Number > 0).Select(id => (id, groups.Get(groupId)!.HostId.Value))]
+                : [.. await connection.QueryAsync<(string, string)>(
+                    "SELECT Id, PeerId FROM ChatGroupDeliveries WHERE GroupId = @groupId AND Id IN @mine AND State IN ('delivered', 'read');",
+                    new { groupId, mine })];
             await using SqliteTransaction transaction = connection.BeginTransaction();
             await connection.ExecuteAsync(
                 $"""
                 UPDATE ChatGroupMessages SET Kind = 'recalled', Text = NULL, VoicePath = NULL, DurationMs = NULL, Wave = NULL, RecallSig = @sig, Seq = {NextSeq}
                 WHERE GroupId = @groupId AND Id = @id;
-                DELETE FROM ChatGroupDeliveries WHERE GroupId = @groupId AND Id = @id AND State = 'pending';
+                DELETE FROM ChatGroupDeliveries WHERE GroupId = @groupId AND Id = @id AND State IN ('pending', 'queued');
                 DELETE FROM ChatGroupReactions WHERE GroupId = @groupId AND MessageId = @id;
                 """,
                 mine.Select(id => new { groupId, id, sig = sigs[id] }),
@@ -724,7 +780,12 @@ public sealed partial class GroupChatService : BackgroundService
     {
         await using SqliteConnection connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<(string PeerId, string State)>(
-            "SELECT PeerId, State FROM ChatGroupDeliveries WHERE GroupId = @groupId AND Id = @id;", new { groupId, id });
+            """
+            SELECT PeerId, CASE State WHEN 'queued' THEN 'pending' ELSE State END FROM ChatGroupDeliveries d
+            WHERE GroupId = @groupId AND Id = @id
+              AND NOT (State = 'pending' AND EXISTS (SELECT 1 FROM ChatGroupDeliveries q WHERE q.GroupId = d.GroupId AND q.Id = d.Id AND q.State = 'queued'));
+            """,
+            new { groupId, id });
         return [.. rows.Select(r => new GroupDelivery(DeviceId.Parse(r.PeerId), Enum.Parse<GroupDeliveryState>(r.State, ignoreCase: true)))];
     }
 
@@ -737,6 +798,25 @@ public sealed partial class GroupChatService : BackgroundService
         List<(string Author, string Newest)> read;
         await using (SqliteConnection connection = await database.OpenAsync(cancellationToken))
         {
+            if (IsOnServer(groupId))
+            {
+                if (await connection.ExecuteAsync(
+                        """
+                        UPDATE ChatGroups SET ReadSeq = MAX(ReadSeq, (SELECT MAX(ServerSeq) FROM ChatGroupMessages WHERE GroupId = @groupId AND State = 'unread'))
+                        WHERE GroupId = @groupId AND EXISTS (SELECT 1 FROM ChatGroupMessages WHERE GroupId = @groupId AND State = 'unread');
+                        """,
+                        new { groupId }) > 0)
+                {
+                    await connection.ExecuteAsync(
+                        "UPDATE ChatGroupMessages SET State = 'read' WHERE GroupId = @groupId AND State = 'unread' AND ServerSeq <= (SELECT ReadSeq FROM ChatGroups WHERE GroupId = @groupId);",
+                        new { groupId });
+                    Changed?.Invoke(this, groupId);
+                    Kick(groups.Get(groupId)!.HostId);
+                }
+
+                return;
+            }
+
             read = [.. await connection.QueryAsync<(string, string)>(
                 "SELECT AuthorId, MAX(Id) FROM ChatGroupMessages WHERE GroupId = @groupId AND Outgoing = 0 AND State = 'unread' GROUP BY AuthorId;",
                 new { groupId })];
@@ -780,6 +860,7 @@ public sealed partial class GroupChatService : BackgroundService
                 states[(batch.GroupId, message.Key)] =
                     seen.Contains("read") ? ChatMessageState.Read
                     : seen.Contains("delivered") ? ChatMessageState.Delivered
+                    : seen.Contains("sent") ? ChatMessageState.Sent
                     : seen.Contains("pending") ? ChatMessageState.Pending
                     : ChatMessageState.Failed;
             }

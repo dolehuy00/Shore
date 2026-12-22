@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -21,8 +23,15 @@ public sealed partial class GroupChatService
         try
         {
             await MarkFromRemovedAsync();
+            DateTimeOffset purged = DateTimeOffset.MinValue;
             while (!stoppingToken.IsCancellationRequested)
             {
+                if (timeProvider.GetUtcNow() - purged > PurgeEvery)
+                {
+                    await log.PurgeAsync();
+                    purged = timeProvider.GetUtcNow();
+                }
+
                 await SendAllPendingAsync(stoppingToken);
                 await Task.Delay(RetryEvery, timeProvider, stoppingToken);
             }
@@ -66,7 +75,8 @@ public sealed partial class GroupChatService
     {
         try
         {
-            foreach (Group group in groups.GetAll())
+            // Not on a group server: it takes messages from members only, and we may get them long after.
+            foreach (Group group in groups.GetAll().Where(g => !g.IsOnServer))
             {
                 GroupRosterRemoved[] removals = [.. groups.GetRoster(group.Id)?.Removed ?? []];
                 TimeSpan hostAhead = groups.GetHostOffset(group.Id);
@@ -178,23 +188,26 @@ public sealed partial class GroupChatService
     {
         List<DeliveryRow> pending;
         List<(string GroupId, string ReadUpTo)> receipts;
-        List<(string GroupId, string Id, byte[] Sig, long IsOffer)> recalls;
+        List<(string GroupId, string Id, byte[] Sig, long IsOffer, long SentAt, long Number)> recalls;
         List<EditRow> edits;
         List<(string GroupId, string MessageId)> reactions;
         await using (SqliteConnection connection = await database.OpenAsync(cancellationToken))
         {
             pending = [.. await connection.QueryAsync<DeliveryRow>(
                 $"""
-                SELECT m.{Columns.Replace(", ", ", m.")}, d.RefusedAt
-                FROM ChatGroupDeliveries d JOIN ChatGroupMessages m ON m.GroupId = d.GroupId AND m.Id = d.Id
+                {DeliveryRow.Select}
                 WHERE d.PeerId = @peer AND d.State = 'pending' AND m.Kind <> 'recalled'
                 ORDER BY m.SentAt, m.Id;
                 """,
                 new { peer = peer.Value })];
             receipts = [.. await connection.QueryAsync<(string, string)>(
                 "SELECT GroupId, ReadUpTo FROM ChatGroupReceipts WHERE AuthorId = @peer;", new { peer = peer.Value })];
-            recalls = [.. await connection.QueryAsync<(string, string, byte[], long)>(
-                "SELECT GroupId, Id, Sig, IsOffer FROM ChatGroupRecalls WHERE PeerId = @peer;", new { peer = peer.Value })];
+            recalls = [.. await connection.QueryAsync<(string, string, byte[], long, long, long)>(
+                """
+                SELECT r.GroupId, r.Id, r.Sig, r.IsOffer, COALESCE(m.SentAt, 0), COALESCE(m.Number, 0) FROM ChatGroupRecalls r
+                LEFT JOIN ChatGroupMessages m ON m.GroupId = r.GroupId AND m.Id = r.Id WHERE r.PeerId = @peer;
+                """,
+                new { peer = peer.Value })];
             // The newest signed edit; none when the message is gone or taken back since.
             edits = [.. await connection.QueryAsync<EditRow>(
                 """
@@ -209,11 +222,13 @@ public sealed partial class GroupChatService
 
         // Heard directly without the capability: a version without group messages, which would only refuse them; or one
         // without replies and mentions, which could not check how a message that has them is signed.
-        PeerInfo? heard = directory.Snapshot().FirstOrDefault(p => p.DeviceId == peer) is { Source: PeerSource.Direct, DiscoveryPort: > 0 } direct ? direct : null;
+        PeerInfo? heard = directory.Snapshot().FirstOrDefault(p => p.DeviceId == peer) is { Source: PeerSource.Direct, DiscoveryPort: > 0, IsGroupServer: false } direct
+            ? direct : null;
         bool old = heard is { CanGroupChat: false };
         bool before2 = heard is { CanChat2: false };
-        foreach (DeliveryRow row in pending)
+        foreach (DeliveryRow waiting in pending)
         {
+            DeliveryRow row = waiting;
             // Left, removed, or the group is gone (closed, we left, IT turned groups off): never for them now.
             if (!groups.IsMember(row.GroupId, peer))
             {
@@ -233,6 +248,16 @@ public sealed partial class GroupChatService
                 // The recording is gone (data folder cleaned): nothing to send.
                 await SetDeliveryAsync(row, peer, GroupDeliveryState.Failed, cancellationToken);
                 continue;
+            }
+
+            if (row.ViaServer != 0)
+            {
+                if (await NumberAsync(row, audio, cancellationToken) is not { } numbered)
+                {
+                    continue;
+                }
+
+                row = numbered;
             }
 
             GroupChatMessageBody body = row.ToBody(audio);
@@ -265,6 +290,12 @@ public sealed partial class GroupChatService
                 await SetDeliveryAsync(row, peer, GroupDeliveryState.Delivered, cancellationToken);
                 await EditedOnTheWayAsync(row, peer, cancellationToken);
             }
+            else if (code == ApiErrorCodes.NumberTaken)
+            {
+                await RenumberAsync(peer, row.GroupId, cancellationToken);
+                Kick(peer);
+                return;
+            }
             else if (code == ApiErrorCodes.HostOffline)
             {
                 // It has not heard from the Host lately; again later, in order, for as long as it takes.
@@ -296,6 +327,8 @@ public sealed partial class GroupChatService
             }
         }
 
+        await TellReadAsync(peer, cancellationToken);
+
         // Refused or not, a receipt or recall is not worth keeping once the member has answered.
         foreach ((string groupId, string readUpTo) in receipts)
         {
@@ -313,7 +346,9 @@ public sealed partial class GroupChatService
             var batch = group.Take(ChatService.MaxRecall).ToList();
             string[] offerIds = [.. batch.Where(r => r.IsOffer != 0).Select(r => r.Id)];
             var recall = new GroupChatRecallBody(
-                [.. batch.Where(r => r.IsOffer == 0).Select(r => new GroupChatRecall(r.Id, r.Sig))], offerIds.Length > 0 ? offerIds : null);
+                [.. batch.Where(r => r.IsOffer == 0).Select(r => r.Number > 0
+                    ? new GroupChatRecall(r.Id, r.Sig, engine.Identity.Certificate.PublicKey.ExportSubjectPublicKeyInfo(), FromMs(r.SentAt), r.Number)
+                    : new GroupChatRecall(r.Id, r.Sig))], offerIds.Length > 0 ? offerIds : null);
             if ((await PostAsync(peer, $"chat/groups/{group.Key}/recalls", recall, cancellationToken)).Taken is not null)
             {
                 string[] done = [.. batch.Select(r => r.Id)];
@@ -352,7 +387,7 @@ public sealed partial class GroupChatService
             }
 
             if (mine is not { } reaction || !groups.IsMember(groupId, peer)
-                || (await PostAsync(peer, $"chat/groups/{groupId}/reactions", new ChatReactionBody(messageId, reaction.Emoji, FromMs(reaction.At)), cancellationToken))
+                || (await PostAsync(peer, $"chat/groups/{groupId}/reactions", ReactionBody(groupId, messageId, reaction.Emoji, reaction.At), cancellationToken))
                     .Taken is not null)
             {
                 await WriteAsync(
@@ -364,6 +399,23 @@ public sealed partial class GroupChatService
                     cancellationToken);
             }
         }
+    }
+
+    /// <summary>Our reaction to send: signed for a group server, which passes it on.</summary>
+    private ChatReactionBody ReactionBody(string groupId, string messageId, string? emoji, long at)
+    {
+        var body = new ChatReactionBody(messageId, emoji, FromMs(at));
+        if (!IsOnServer(groupId))
+        {
+            return body;
+        }
+
+        using ECDsa key = engine.Identity.Certificate.GetECDsaPrivateKey()!;
+        return body with
+        {
+            Key = engine.Identity.Certificate.PublicKey.ExportSubjectPublicKeyInfo(),
+            Sig = GroupChatSignature.SignReaction(key, groupId, engine.Identity.DeviceId, body),
+        };
     }
 
     /// <summary>
@@ -398,6 +450,12 @@ public sealed partial class GroupChatService
     /// <summary>Where the message now is with <paramref name="peer"/>; null drops it, never to be sent there.</summary>
     private async Task SetDeliveryAsync(DeliveryRow row, DeviceId peer, GroupDeliveryState? state, CancellationToken cancellationToken)
     {
+        if (row.ViaServer != 0)
+        {
+            await SetTakenAsync(row.GroupId, row.Id, taken: state == GroupDeliveryState.Delivered);
+            return;
+        }
+
         bool first = false;
         await using (SqliteConnection connection = await database.OpenAsync(cancellationToken))
         {

@@ -82,7 +82,7 @@ public sealed class GroupServerTests
         await WaitUntil(() => owner.GroupStore.GetRoster(group.Id) is { Owners: not null });
         Assert.Equal(["Huy"], owner.GroupStore.Get(group.Id)!.People.Select(m => m.Name));
         Assert.True(owner.Groups.CanManage(group.Id));
-        Assert.False(owner.GroupStore.CanChat(group.Id));
+        await WaitUntil(() => owner.GroupStore.CanChat(group.Id));
         Assert.Equal(1, Assert.Single(Packet(server).Groups).Members);
 
         JoinRequest? asked = null;

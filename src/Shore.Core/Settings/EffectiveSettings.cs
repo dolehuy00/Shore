@@ -77,6 +77,9 @@ public sealed record EffectiveSettings
     /// <summary>Group servers set by IT (policy <c>GroupServerAddresses</c>, docs/23-group-server.md §5.1): "host" or "host:port".</summary>
     public IReadOnlyList<string> GroupServerAddresses { get; init; } = [];
 
+    /// <summary>On a group server: how many days it keeps messages (policy <c>GroupServerMessageDays</c>); null, the default, for good.</summary>
+    public int? GroupServerMessageDays { get; init; }
+
     public IReadOnlyList<string> ProbeSubnets { get; init; } = [];
 
     /// <summary>False when IT turned groups off (policy <c>DisableGroups</c>).</summary>

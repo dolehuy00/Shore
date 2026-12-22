@@ -209,6 +209,11 @@ CREATE TABLE ChatCleared (                  -- 0010: "Xóa hội thoại"; thẻ
 );
 
 -- ───────────── Tin nhóm (0011, docs/16-group-chat.md §5) ─────────────
+-- 0022 (G4, docs/23-group-server.md §5.3). Trên máy chủ nhóm: ServerChatLog (GroupId, Seq, Kind, AuthorId, TargetId, MessageId, Body, Audio, UpTo, At),
+--   ServerChatGroups (LastSeq, PurgedSeq), ServerChatAuthors (Number), ServerChatMembers (FromSeq, Fetched, ReadUpTo); xóa khi đóng nhóm.
+-- Trên thành viên: ChatGroups thêm ServerCursor, ServerFloor, ReadSeq, ReadTold, LastNumber; ChatGroupMessages thêm Number, ServerSeq;
+--   ChatGroupNumbers (số mới nhất của mỗi tác giả), ChatGroupMissing (số bị thiếu). Groups thêm NewFromJoin.
+-- ChatGroupDeliveries.State thêm queued (chờ lên máy chủ), sent (máy chủ đã có).
 CREATE TABLE ChatGroups (                   -- tên nhóm, giữ cho hội thoại cả khi nhóm không còn
   GroupId TEXT PRIMARY KEY, Name TEXT NOT NULL,
   ClearedAt INTEGER,                        -- "Xóa hội thoại": tin tới lúc này không quay lại

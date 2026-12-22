@@ -245,7 +245,7 @@ Mỗi mục: **Bối cảnh → Quyết định → Hệ quả**. Trạng thái:
 
 ## ADR-017 — Máy chủ nhóm tùy chọn; nhóm P2P bỏ chuyển hộ
 
-**Trạng thái:** Chấp nhận (2026-12-20). Phần nhóm P2P xong ở G1 (2026-12-20); máy chủ nhóm chưa làm (G2–G7). Chi tiết ở [23](23-group-server.md).
+**Trạng thái:** Chấp nhận (2026-12-20). Phần nhóm P2P xong ở G1 (2026-12-20); máy chủ nhóm xong tới G4 (2026-12-22), còn file (G5), thử thật (G6), mã hóa đầu-cuối (G7). Chi tiết ở [23](23-group-server.md).
 
 **Bối cảnh:** Thử ba máy và đọc lại code (2026-12-20) cho thấy chat nhóm P2P không bảo đảm được tin tới đủ và đúng: file chỉ tải được từ người gửi, chuyển hộ chỉ phục vụ 30 ngày / 1.000 tin và lỡ thì không báo, máy chưa biết ai vừa bị loại vẫn nhận tin của người đó. Một số khách hàng cần chat nhóm thông suốt; số khác không có ai lo một máy luôn bật. ADR-016 từng bỏ phương án "server đứng giữa" vì đi ngược ADR-001.
 

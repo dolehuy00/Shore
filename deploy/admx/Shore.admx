@@ -120,6 +120,16 @@
       </elements>
     </policy>
 
+    <policy name="GroupServerMessageDays" class="Both" key="Software\Policies\Shore"
+            displayName="$(string.GroupServerMessageDays)" explainText="$(string.GroupServerMessageDays_Help)"
+            presentation="$(presentation.GroupServerMessageDays)">
+      <parentCategory ref="Network" />
+      <supportedOn ref="SUPPORTED_Shore_0_1" />
+      <elements>
+        <decimal id="GroupServerMessageDays" valueName="GroupServerMessageDays" minValue="1" maxValue="36500" required="true" />
+      </elements>
+    </policy>
+
     <policy name="ProbeSubnets" class="Both" key="Software\Policies\Shore"
             displayName="$(string.ProbeSubnets)" explainText="$(string.ProbeSubnets_Help)"
             presentation="$(presentation.ProbeSubnets)">

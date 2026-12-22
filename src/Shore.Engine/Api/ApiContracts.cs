@@ -85,11 +85,13 @@ public sealed record GroupJoinResponse(string Status);
 /// Members get the member list; addresses are where the Host sees each member right now (empty when offline).
 /// <see cref="Roster"/>: the same list as the Host signed it, for members to pass on; <see cref="Now"/>: the Host's clock
 /// when answering, against which members read the times in it (neither from a Host before them).
-/// On a group server (docs/23-group-server.md §5.2): <see cref="Owners"/>, and for them the join requests waiting.
+/// On a group server (docs/23-group-server.md §5.2): <see cref="Owners"/>, and for them the join requests waiting;
+/// <see cref="NewFromJoin"/>: who joins sees only what is written from then on. <see cref="Chat"/>: the group's log has
+/// something new for the caller; when only that is new, the members and the list are left out.
 /// </summary>
 public sealed record GroupStateResponse(
     string Status, long Version, string Name, IReadOnlyList<GroupMemberEntry> Members, GroupRoster? Roster = null, DateTimeOffset? Now = null,
-    IReadOnlyList<string>? Owners = null, IReadOnlyList<GroupRequestEntry>? Requests = null);
+    IReadOnlyList<string>? Owners = null, IReadOnlyList<GroupRequestEntry>? Requests = null, bool? NewFromJoin = null, bool? Chat = null);
 
 /// <summary>Someone asking to join a group on a group server, for its owners to decide.</summary>
 public sealed record GroupRequestEntry(string DeviceId, string Name, string Host, string? Note, DateTimeOffset RequestedAt);
@@ -156,6 +158,9 @@ public static class GroupCommandKinds
     public const string Close = "close";
     public const string AddOwner = "add-owner";
     public const string RemoveOwner = "remove-owner";
+
+    /// <summary>What who joins sees: <see cref="GroupCommandBody.Text"/> "all", or "join" for only what is written from then on.</summary>
+    public const string History = "history";
 }
 
 /// <summary>
@@ -215,7 +220,8 @@ public sealed record ChatEditBody(string Id, string Text, DateTimeOffset EditedA
 /// take it away. <paramref name="At"/> is on its clock; an older reaction never replaces a newer one. Not passed on, so
 /// not signed: it comes from the one who reacted.
 /// </summary>
-public sealed record ChatReactionBody(string Id, string? Emoji, DateTimeOffset At);
+/// <param name="Key">On a group server, which does pass it on: the member's key, and <paramref name="Sig"/> their signature.</param>
+public sealed record ChatReactionBody(string Id, string? Emoji, DateTimeOffset At, byte[]? Key = null, byte[]? Sig = null);
 
 /// <summary>
 /// Body of <c>POST /api/v1/chat/groups/{groupId}/messages</c> (docs/16-group-chat.md §4): a message of
@@ -229,10 +235,14 @@ public sealed record ChatReactionBody(string Id, string? Emoji, DateTimeOffset A
 /// An edited text message (docs/18-chat-extras.md §5) is checked by its author's signed edit of
 /// <paramref name="EditedAt"/>, not by <paramref name="Sig"/>, which signed the words before.
 /// </param>
+/// <param name="Number">
+/// On a group server (docs/23-group-server.md §5.3): the author's own count of their messages in the group, signed, so
+/// members notice one the server leaves out.
+/// </param>
 public sealed record GroupChatMessageBody(
     string Id, string AuthorId, string AuthorName, byte[] AuthorKey, DateTimeOffset SentAt, string Kind, byte[] Sig,
     string? Text = null, int? DurationMs = null, byte[]? Wave = null, byte[]? Audio = null, string? ReplyTo = null,
-    IReadOnlyList<string>? Mentions = null, DateTimeOffset? EditedAt = null, byte[]? EditSig = null);
+    IReadOnlyList<string>? Mentions = null, DateTimeOffset? EditedAt = null, byte[]? EditSig = null, long? Number = null);
 
 /// <summary>Body of <c>POST /api/v1/chat/groups/{groupId}/edits</c>: the caller's new words for its message, signed.</summary>
 public sealed record GroupChatEditBody(string Id, string Text, DateTimeOffset EditedAt, byte[] Sig);
@@ -241,7 +251,38 @@ public sealed record GroupChatEditBody(string Id, string Text, DateTimeOffset Ed
 /// <param name="Offers">The caller's offers to the group taken back from the conversation (docs/16-group-chat.md §6.3).</param>
 public sealed record GroupChatRecallBody(IReadOnlyList<GroupChatRecall> Recalls, IReadOnlyList<string>? Offers = null);
 
-public sealed record GroupChatRecall(string Id, byte[] Sig);
+/// <param name="Key">On a group server, with the time and number of the message: for members who never had it.</param>
+public sealed record GroupChatRecall(string Id, byte[] Sig, byte[]? Key = null, DateTimeOffset? SentAt = null, long? Number = null);
+
+/// <summary>Body of <c>POST /api/v1/chat/groups/{groupId}/read</c> on a group server: the caller has read its log up to there.</summary>
+public sealed record GroupReadBody(long Seq);
+
+/// <summary>
+/// Answer of <c>GET /api/v1/chat/groups/{groupId}/feed?after=</c> on a group server (docs/23-group-server.md §5.3):
+/// what its log has for the caller after that place, in order.
+/// </summary>
+/// <param name="Next">Where to go on from.</param>
+/// <param name="More">Not all of it fitted.</param>
+/// <param name="Floor">Up to here the server no longer has the log, or does not show it to the caller.</param>
+/// <param name="Joined">Up to here it was written before the caller joined.</param>
+/// <param name="Number">The number of the caller's newest message there.</param>
+public sealed record GroupFeedResponse(IReadOnlyList<GroupFeedEntry> Entries, long Next, bool More, long Floor, long Joined, long Number);
+
+/// <param name="Author">Who wrote, edited, took back or reacted; for "delivered" and "read", which member did.</param>
+/// <param name="UpTo">"delivered" and "read": the caller's messages up to that place.</param>
+public sealed record GroupFeedEntry(
+    long Seq, string Kind, string Author, GroupChatMessageBody? Message = null, GroupChatEditBody? Edit = null, GroupChatRecall? Recall = null,
+    ChatReactionBody? Reaction = null, long? UpTo = null);
+
+public static class GroupFeedKinds
+{
+    public const string Message = "message";
+    public const string Edit = "edit";
+    public const string Recall = "recall";
+    public const string Reaction = "reaction";
+    public const string Delivered = "delivered";
+    public const string Read = "read";
+}
 
 public static class ChatKinds
 {
@@ -269,6 +310,9 @@ public static class ApiErrorCodes
 
     /// <summary>A command to a group server from someone who is not (or no longer) an owner allowed to give it.</summary>
     public const string NotOwner = "not_owner";
+
+    /// <summary>A group server has a message of that author with that number or a later one: number it again.</summary>
+    public const string NumberTaken = "number_taken";
 
     /// <summary>A group with "Chỉ nhắn khi Host online" while this device has not heard from its Host lately: later.</summary>
     public const string HostOffline = "host_offline";

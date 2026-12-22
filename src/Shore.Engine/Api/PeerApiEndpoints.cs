@@ -174,7 +174,8 @@ public static class PeerApiEndpoints
         // On the Host: members long-poll the member list; requesters the decision. Anyone else: 404.
         api.Map("GET", "/groups/{groupId}/state", RequiredAccess.AnyPeer, async request =>
             await groups.GetStateAsync(
-                    request.Caller, request.Route("groupId"), request.QueryInt64("since") ?? 0, Wait(request, GroupService.MaxWait), request.Aborted)
+                    request.Caller, request.Route("groupId"), request.QueryInt64("since") ?? 0, Wait(request, GroupService.MaxWait), request.Aborted,
+                    request.QueryInt64("chat"))
                 is { } state
                 ? PeerResponse.Json(state)
                 : NotFound());
@@ -306,6 +307,15 @@ public static class PeerApiEndpoints
         api.Map("POST", "/chat/groups/{groupId}/reactions", RequiredAccess.AnyPeer, async request =>
             await request.ReadJsonAsync<ChatReactionBody>() is { } body
                 ? await groupChat.HandleReactionAsync(request.Caller, request.Route("groupId"), body)
+                : Invalid());
+
+        // On a group server (docs/23-group-server.md §5.3): its log for a member, who hears of news by /groups/{id}/state.
+        api.Map("GET", "/chat/groups/{groupId}/feed", RequiredAccess.AnyPeer, request =>
+            groupChat.HandleFeedAsync(request.Caller, request.Route("groupId"), request.QueryInt64("after") ?? 0));
+
+        api.Map("POST", "/chat/groups/{groupId}/read", RequiredAccess.AnyPeer, async request =>
+            await request.ReadJsonAsync<GroupReadBody>() is { } body
+                ? await groupChat.HandleReadAsync(request.Caller, request.Route("groupId"), body)
                 : Invalid());
 
         return api;
