@@ -603,6 +603,13 @@ public sealed partial class OfferService(
 
         var counting = new CountingStream(stream, file.Size, read =>
         {
+            // Asked again at each read: whoever is removed or disconnected gets nothing more, however large the file.
+            if (!groups.CanExchangeFiles(caller, offer.GroupId))
+            {
+                logger.LogInformation("Stopped sending a file of {Offer}: {Caller} may no longer have it", offerId, caller);
+                throw new OperationCanceledException("No longer allowed.");
+            }
+
             Interlocked.Add(ref recipient.BytesServed, read);
             usage.AddSent(caller, read, 0);
             ReportProgress(offerId);

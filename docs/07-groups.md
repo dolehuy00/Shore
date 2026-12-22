@@ -74,7 +74,7 @@ sequenceDiagram
 ## 6. Rời / bị loại / đóng nhóm
 
 - **Rời:** `POST /groups/{id}/leave` → Host bỏ khỏi danh sách, các thành viên khác thấy ở lần poll sau. Host offline thì vẫn rời ở phía mình.
-- **Bị loại:** Host bỏ khỏi danh sách. Lần poll sau người bị loại nhận `404` và xóa nhóm (có thông báo). Từ đó thành viên khác (sau khi cập nhật danh sách) và chính Host từ chối offer từ người này, cũng như không cho tải file đã gửi qua nhóm (nếu không phải Trusted riêng).
+- **Bị loại:** Host bỏ khỏi danh sách. Lần poll sau người bị loại nhận `404` và xóa nhóm (có thông báo). Từ đó thành viên khác (sau khi cập nhật danh sách) và chính Host từ chối offer từ người này, cũng như không cho tải file đã gửi qua nhóm, kể cả khi vẫn là liên hệ; lần tải đang chạy dở bị cắt ngay (từ 2026-12-22).
 - **Đóng nhóm:** Host xóa nhóm. Thành viên biết qua `404` ở lần poll sau, kể cả khi đang offline lúc đóng.
 - File đã gửi/nhận trước đó **không bị ảnh hưởng**: của ai vẫn là của người đó.
 

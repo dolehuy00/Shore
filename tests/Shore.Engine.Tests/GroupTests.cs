@@ -133,6 +133,36 @@ public sealed class GroupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_download_running_when_its_member_is_removed_stops_there()
+    {
+        const int Size = 64 << 20;
+        Group group = await GroupWithMaiAndTuanAsync();
+        string source = Path.Combine(mai.WorkDirectory, "a.bin");
+        await File.WriteAllBytesAsync(source, RandomNumberGenerator.GetBytes(Size), Ct);
+        string offerId = await mai.Offers.CreateAsync(OfferService.Prepare([source]), [tuan.Id], null, snapshotLocked: false, group.Id, Ct);
+        string fileId = (await WaitForOfferAsync(tuan, offerId)).Files.Single().FileId;
+        using HttpResponseMessage response = await tuan.Client.SendAsync(
+            mai.Id, b => new HttpRequestMessage(HttpMethod.Get, new Uri(b, $"offers/{offerId}/files/{fileId}")), TimeSpan.FromSeconds(10), Ct,
+            HttpCompletionOption.ResponseHeadersRead);
+        await using Stream body = await response.Content.ReadAsStreamAsync(Ct);
+        byte[] buffer = new byte[1 << 20];
+        long received = await body.ReadAsync(buffer, Ct);
+
+        await host.Groups.RemoveMemberAsync(group.Id, tuan.Id);
+        await WaitUntil(() => !mai.GroupStore.IsMember(group.Id, tuan.Id));
+
+        // What was already on its way still comes, not the rest.
+        await Assert.ThrowsAnyAsync<IOException>(async () =>
+        {
+            while (await body.ReadAsync(buffer, Ct) is > 0 and int read)
+            {
+                received += read;
+            }
+        });
+        Assert.InRange(received, 1, Size / 2);
+    }
+
+    [Fact]
     public async Task Offer_outside_the_group_is_refused()
     {
         await GroupWithMaiAndTuanAsync();
