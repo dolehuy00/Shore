@@ -486,7 +486,16 @@ public sealed class GroupServerFiles : IDisposable
                 FileOptions.SequentialScan | FileOptions.Asynchronous);
             return PeerResponse.File(
                 new CountingStream(
-                    stream, file.Size, _ => { },
+                    stream, file.Size,
+                    _ =>
+                    {
+                        // Asked again at each read: whoever is removed gets nothing more, however large the file.
+                        if (!groups.IsMember(file.GroupId, caller))
+                        {
+                            logger.LogInformation("Stopped sending a file of {Offer}: {Caller} is no longer in group {Group}", offerId, caller, file.GroupId);
+                            throw new OperationCanceledException("No longer a member.");
+                        }
+                    },
                     () => Audit(AuditEvent.FileSent, file.GroupId, offerId, file.RelativePath, file.Size, file.Sha256!, "to", caller),
                     () => Interlocked.Decrement(ref streams)),
                 "application/octet-stream", eTag: $"\"{file.Sha256}\"");

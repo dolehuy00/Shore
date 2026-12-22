@@ -136,7 +136,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
   - **Tải lên**: máy gửi **đẩy** file lên theo khúc 2 MiB, không phải máy chủ kéo về, nên máy gửi chỉ cần gọi được máy chủ. Mỗi khúc nói bắt đầu từ byte nào; máy chủ trả lời đang có tới đâu, nên đứt ở đâu thì đi tiếp từ đó. Máy chủ khởi động lại thì file đang dở cũng đi tiếp từ phần đã có trên đĩa (sửa ở G6; trước đó phải tải lại từ đầu); mã băm cuối không khớp vì đĩa mất dữ liệu lúc sập nguồn thì file tự tải lại từ đầu một lần. Máy chủ offline thì offer nằm "chờ máy chủ nhóm" và tự đi khi máy chủ online lại.
   - **Danh sách có chữ ký** (`GroupOfferBody`, mục đích `shore-group-offer/1`): tải xong, tác giả ký tên file, cỡ, SHA-256 của từng file cùng lời nhắn. Máy chủ so với thứ đã nhận rồi mới báo cho nhóm; thành viên kiểm chữ ký và kiểm file tải về theo mã băm **tác giả ký**, không theo lời máy chủ. Máy chủ không giả hay sửa được file mà không lộ.
   - **Tới thành viên**: mục `offer` trong nhật ký nhóm (§5.3), nên người vắng hay vào sau đều thấy thẻ file. Tải bằng luồng có sẵn (Range, ETag, nối lại 60 giây) nhưng từ máy chủ; người gửi tắt máy vẫn tải được. File có trước lúc vào nhóm thì không báo và không tự tải. Bản nhỏ của ảnh do máy gửi làm, máy chủ không giải mã gì.
-  - **Kiểm thành viên ở mỗi lần gọi** (tải, bản nhỏ, từng khúc tải lên). Người bị loại nhận `403` từ lần gọi tiếp theo; lần tải đang chạy dở thì chạy hết.
+  - **Kiểm thành viên ở mỗi lần gọi** (tải, bản nhỏ, từng khúc tải lên). Người bị loại nhận `403` từ lần gọi tiếp theo; lần tải đang chạy dở bị cắt ngay (sửa sau G6; trước đó chạy hết).
   - **Tác giả thấy**: "đang tải lên máy chủ 45%" → "đã lên máy chủ" → "2/5 đã nhận". Bị từ chối thì thẻ nói lý do (đủ hạn mức, ổ đĩa đầy, file gốc đã đổi) và không tự thử lại.
   - **Ngừng chia sẻ** và **Thu hồi** xóa file trên máy chủ. Thu hồi có chữ ký của tác giả. "Xóa khỏi lịch sử" ở máy gửi không xóa file đã lên máy chủ.
   - **Thời hạn, hạn mức**: GPO `GroupServerFileDays` (mặc định 7 ngày, tính từ lúc lên xong) và `GroupServerFileQuotaGB` (mặc định 20 GB **mỗi nhóm**). Không vừa hạn mức thì từ chối file mới, không xóa file cũ. Máy chủ luôn chừa 1 GB ổ đĩa. Hết hạn là không tải được nữa ngay lúc đó; dọn ổ đĩa mỗi giờ.
@@ -226,7 +226,7 @@ Laptop MSI chạy cả máy chủ và app PC; OPPO Reno10 (Android 13) và Nubia
 | Giết máy chủ khi Nubia đang tải 2 GB, bật lại sau khoảng 10 giây | Đạt: tự tải tiếp |
 | Giết máy chủ khi PC đang tải lên 2 GB | Ban đầu tải lại từ 0; đã sửa: đi tiếp từ 1048 MB |
 | Máy chủ offline | Phòng chỉ đọc trên cả ba máy, file ghi "chờ máy chủ nhóm" |
-| Chủ nhóm tắt app, chủ nhóm phụ (OPPO) loại Nubia | Đạt: Nubia bị khóa ngay, không nhận tin gửi sau đó. Lần tải đang dở vẫn chạy hết (thiết kế §5.4): với Wi-Fi chậm, đó là hơn 1 GB sau khi bị loại |
+| Chủ nhóm tắt app, chủ nhóm phụ (OPPO) loại Nubia | Đạt: Nubia bị khóa ngay, không nhận tin gửi sau đó. Lần tải đang dở vẫn chạy hết, hơn 1 GB sau khi bị loại: đã sửa, máy chủ cắt ngay (có test, chưa thử lại trên máy thật) |
 | Người bị loại xin vào lại, chủ nhóm phụ duyệt | Đạt; thấy cả tin trong lúc vắng |
 | Điện thoại tắt app, mở lại sau | Đạt trong 1 phút (3 tin, 1 ảnh) |
 | Đổi cả ba máy sang mạng khác (Nubia phát Wi-Fi) | Các máy tự nhận ra nhau với IP mới. Điện thoại báo máy chủ (chạy tay) offline vì rule firewall của nó chỉ mở cho mạng Public, còn mạng này là Private |

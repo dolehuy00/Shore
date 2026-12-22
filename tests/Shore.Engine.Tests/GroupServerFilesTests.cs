@@ -298,6 +298,32 @@ public sealed class GroupServerFilesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_download_running_when_its_member_is_removed_stops_there()
+    {
+        const int Size = 64 << 20;
+        string offerId = await SendAsync([await FileAsync("a.bin", Size)]);
+        await ArrivedAsync(mai, offerId);
+        using HttpResponseMessage response = await mai.Client.SendAsync(
+            server.Id, b => new HttpRequestMessage(HttpMethod.Get, new Uri(b, $"offers/{offerId}/files/f0")), TimeSpan.FromSeconds(10), Ct,
+            HttpCompletionOption.ResponseHeadersRead);
+        await using Stream body = await response.Content.ReadAsStreamAsync(Ct);
+        byte[] buffer = new byte[1 << 20];
+        long received = await body.ReadAsync(buffer, Ct);
+
+        await huy.Groups.RemoveMemberAsync(group.Id, mai.Id);
+
+        // What was already on its way still comes, not the rest.
+        await Assert.ThrowsAnyAsync<IOException>(async () =>
+        {
+            while (await body.ReadAsync(buffer, Ct) is > 0 and int read)
+            {
+                received += read;
+            }
+        });
+        Assert.InRange(received, 1, Size / 2);
+    }
+
+    [Fact]
     public async Task To_some_members_only_files_go_straight_and_with_the_server_down_the_others_wait()
     {
         await using TestNode tuan = await StartAsync("Tuấn");
