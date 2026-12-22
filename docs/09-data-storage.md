@@ -10,6 +10,7 @@
 ├── audio-passwords.bin             ← mật khẩu nghe đã dùng được, theo máy phát (DPAPI CurrentUser)
 ├── directory.json, avatar.img      ← hồ sơ AD lần đọc gần nhất (tên, phòng ban, ảnh), M6b
 ├── restore.pending                 ← bản sao lưu chờ áp dụng ở lần khởi động sau (mã hóa như khóa), M6b
+├── encryption.key.dpapi            ← khóa nhận khóa nhóm (docs/24-group-e2e.md §4.1), bảo vệ như khóa thiết bị
 ├── identity.pfx.dpapi.replaced-*   ← khóa cũ, giữ lại sau khi khôi phục
 ├── snapshots\{offerId}\...         ← bản sao tạm; xóa khi offer đóng
 ├── previews\{người gửi}\{offerId}\… ← bản nhỏ của ảnh chưa tải (docs/19-transfers-preview.md §7)
@@ -145,14 +146,27 @@ CREATE TABLE Groups (
   HostOffsetMs INTEGER NOT NULL DEFAULT 0,      -- 0014: đồng hồ Host nhanh hơn máy này bao nhiêu (docs/07-groups.md §4.1)
   HostOnlyChat INTEGER NOT NULL DEFAULT 0,      -- 0015: "Chỉ nhắn khi Host online" (docs/16-group-chat.md §3.7)
   SyncedAt     INTEGER NOT NULL DEFAULT 0,      -- 0015: lần cuối nghe Host (ms, giờ máy này), ghi ~1 phút một lần
-  Owners       TEXT                             -- 0021: nhóm trên máy chủ nhóm: chủ nhóm rồi chủ nhóm phụ, cách nhau dấu cách; NULL với nhóm P2P
+  Owners       TEXT,                            -- 0021: nhóm trên máy chủ nhóm: chủ nhóm rồi chủ nhóm phụ, cách nhau dấu cách; NULL với nhóm P2P
+  Encrypted    INTEGER NOT NULL DEFAULT 0       -- 0024: máy chủ không đọc được (docs/24-group-e2e.md); đã là 1 thì không về 0
 );
 
--- 0021: chỉ trên máy chủ nhóm: mọi lệnh chủ nhóm đã ký, giữ cả khi nhóm đóng (docs/23-group-server.md §5.2)
+-- 0021: trên máy chủ nhóm: mọi lệnh chủ nhóm đã ký, giữ cả khi nhóm đóng (docs/23-group-server.md §5.2).
+-- 0024: của nhóm mã hóa thì cả máy thành viên cũng giữ.
 CREATE TABLE GroupCommands (
   GroupId TEXT NOT NULL, AuthorId TEXT NOT NULL, Kind TEXT NOT NULL, Target TEXT, Text TEXT,
   IssuedAt INTEGER NOT NULL,            -- chỉ tăng theo (GroupId, AuthorId): lệnh phát lại bị từ chối
-  AuthorKey BLOB NOT NULL, Sig BLOB NOT NULL, ReceivedAt INTEGER NOT NULL
+  AuthorKey BLOB NOT NULL, Sig BLOB NOT NULL, ReceivedAt INTEGER NOT NULL,
+  Seq INTEGER, Prev TEXT                -- 0024: nhóm mã hóa: thứ tự trong chuỗi (từ 0), mã băm của lệnh trước; duy nhất theo (GroupId, Seq)
+);
+
+-- 0024: chỉ trên máy chủ nhóm, của nhóm mã hóa (docs/24-group-e2e.md §4)
+CREATE TABLE GroupEpochs (GroupId TEXT NOT NULL, Epoch INTEGER NOT NULL, Record TEXT NOT NULL, PRIMARY KEY (GroupId, Epoch));
+CREATE TABLE GroupKeyWraps (            -- khóa nhóm bọc cho từng thành viên
+  GroupId TEXT NOT NULL, Epoch INTEGER NOT NULL, DeviceId TEXT NOT NULL,
+  CardAt INTEGER NOT NULL, Ephemeral BLOB NOT NULL, Sealed BLOB NOT NULL, PRIMARY KEY (GroupId, Epoch, DeviceId)
+);
+CREATE TABLE GroupKeyCards (            -- thẻ khóa mới nhất của thành viên và người xin vào
+  GroupId TEXT NOT NULL, DeviceId TEXT NOT NULL, CreatedAt INTEGER NOT NULL, Card TEXT NOT NULL, PRIMARY KEY (GroupId, DeviceId)
 );
 
 -- 0015: ai biến khỏi danh sách mà danh sách Host ký không có giờ rời, cùng lần cuối Host xác nhận họ còn trong nhóm

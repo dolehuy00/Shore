@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Shore.Core.Discovery;
@@ -16,7 +17,8 @@ using Shore.Engine.Settings;
 namespace Shore.Engine.Groups;
 
 /// <summary>A Host invited us into one of its groups; the UI asks whether to join.</summary>
-public sealed record GroupInvitation(string GroupId, string GroupName, DeviceId HostId, string HostName);
+/// <param name="Encrypted">On a group server that cannot read it, as the owner who invites us says (docs/24-group-e2e.md).</param>
+public sealed record GroupInvitation(string GroupId, string GroupName, DeviceId HostId, string HostName, bool Encrypted = false);
 
 /// <summary>Something happened to one of our groups that the user should hear about.</summary>
 public sealed record GroupNotice(string GroupName, string Message);
@@ -50,6 +52,8 @@ public sealed partial class GroupService(
     EngineOptions options,
     GroupServerLog chatLog,
     GroupChatService chat,
+    GroupKeys keys,
+    GroupServerKeys serverKeys,
     TimeProvider timeProvider,
     ILogger<GroupService> logger) : BackgroundService
 {
@@ -291,7 +295,8 @@ public sealed partial class GroupService(
 
     /// <summary>
     /// On a group server: the server notes the invitation as approved in advance, then the peer hears from us that the
-    /// group is on that server, where its join request goes.
+    /// group is on that server, where its join request goes. Into an encrypted group the peer hears first: it answers with
+    /// its key card, and the server gets the invitation with that and the group key, so the peer can read as soon as it joins.
     /// </summary>
     private async Task InviteToServerAsync(Group group, DeviceId peer, string name, CancellationToken cancellationToken)
     {
@@ -300,12 +305,35 @@ public sealed partial class GroupService(
             return;
         }
 
-        await CommandAsync(group, GroupCommandKinds.Invite, peer, name);
-        var body = new GroupInvitationBody(group.Id, group.Name, device.DisplayName, group.HostId.Value);
+        if (!group.Encrypted)
+        {
+            await CommandAsync(group, GroupCommandKinds.Invite, peer, name);
+        }
+
+        var body = new GroupInvitationBody(group.Id, group.Name, device.DisplayName, group.HostId.Value, group.Encrypted ? true : null);
         using HttpResponseMessage response = await client.SendAsync(
             peer, b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, "groups/invitations")) { Content = JsonContent.Create(body) },
             RequestTimeout, cancellationToken);
         await PeerClient.EnsureSuccessAsync(response, cancellationToken);
+        if (group.Encrypted)
+        {
+            KeyCard? card = null;
+            try
+            {
+                card = (await PeerClient.ReadAsync<GroupInvitationAnswer>(response, cancellationToken)).Card;
+            }
+            catch (JsonException)
+            {
+                // A version before encrypted groups answers nothing.
+            }
+
+            if (!GroupChatSignature.VerifyCard(peer, card))
+            {
+                throw new InvalidOperationException(L.T("Máy này cần cập nhật Shore để vào nhóm mã hóa."));
+            }
+
+            await CommandAsync(group, GroupCommandKinds.Invite, peer, name, card);
+        }
     }
 
     // ───────────── Host: API handlers ─────────────
@@ -325,6 +353,16 @@ public sealed partial class GroupService(
         if (group.Contains(caller))
         {
             return JoinRequestResult.Member;
+        }
+
+        if (group.Encrypted)
+        {
+            if (!GroupChatSignature.VerifyCard(caller, body.Card))
+            {
+                return JoinRequestResult.Invalid;
+            }
+
+            await serverKeys.SaveCardAsync(groupId, caller, body.Card!);
         }
 
         DateTimeOffset now = timeProvider.GetUtcNow();
@@ -412,8 +450,9 @@ public sealed partial class GroupService(
             return;
         }
 
-        // On a group server, the owner closes the group rather than leave it; a co-owner leaving is no longer one.
-        if (group.Contains(caller) && caller != device.DeviceId && group.Owners?[0] != caller)
+        // On a group server, the owner closes the group rather than leave it; a co-owner leaving is no longer one. Members of
+        // an encrypted group leave with a signed command instead, which the others believe.
+        if (!group.Encrypted && group.Contains(caller) && caller != device.DeviceId && group.Owners?[0] != caller)
         {
             await store.SaveAsync(group with
             {
@@ -432,7 +471,12 @@ public sealed partial class GroupService(
     /// <exception cref="InvalidOperationException">With a message for the user.</exception>
     /// <exception cref="PeerUnreachableException">The Host could not be reached.</exception>
     /// <exception cref="PeerApiException">The Host refused (404 group gone, 429 too many requests or declined too often, 503 full).</exception>
-    public async Task RequestJoinAsync(DeviceId hostId, string groupId, string groupName, string? note, CancellationToken cancellationToken = default)
+    public Task RequestJoinAsync(DeviceId hostId, string groupId, string groupName, string? note, CancellationToken cancellationToken = default) =>
+        RequestJoinAsync(hostId, groupId, groupName, note, encrypted: false, cancellationToken);
+
+    /// <param name="encrypted">An owner of the group told us that it is: then it is, whatever its server says.</param>
+    private async Task RequestJoinAsync(
+        DeviceId hostId, string groupId, string groupName, string? note, bool encrypted, CancellationToken cancellationToken)
     {
         EnsureEnabled();
         if (store.Get(groupId) is { Role: not GroupRole.Pending })
@@ -445,14 +489,14 @@ public sealed partial class GroupService(
             throw new InvalidOperationException(L.F("Mỗi máy tham gia được tối đa {0} nhóm.", MaxJoined));
         }
 
-        var body = new GroupJoinRequestBody(device.DisplayName, LocalDevice.HostName, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var body = new GroupJoinRequestBody(device.DisplayName, LocalDevice.HostName, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), engine.EncryptionKey.Card);
         using HttpResponseMessage response = await client.SendAsync(
             hostId, b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, $"groups/{groupId}/join-requests")) { Content = JsonContent.Create(body) },
             RequestTimeout, cancellationToken);
         await PeerClient.ReadAsync<GroupJoinResponse>(response, cancellationToken);
 
         // Saved as pending either way; the first poll brings the member list when the Host already let us in.
-        await store.SaveAsync(new Group(groupId, ValidName(groupName, fallback: true), hostId, GroupRole.Pending, []), cancellationToken);
+        await store.SaveAsync(new Group(groupId, ValidName(groupName, fallback: true), hostId, GroupRole.Pending, [], Encrypted: encrypted), cancellationToken);
     }
 
     /// <summary>Leaves the group (or withdraws our join request). We forget it even when the Host is offline.</summary>
@@ -470,12 +514,19 @@ public sealed partial class GroupService(
 
         try
         {
-            using HttpResponseMessage response = await client.SendAsync(
-                group.HostId, b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, $"groups/{groupId}/leave")), RequestTimeout, CancellationToken.None);
+            if (group is { Encrypted: true, Role: GroupRole.Member })
+            {
+                await CommandAsync(group, GroupCommandKinds.Leave);
+            }
+            else
+            {
+                using HttpResponseMessage response = await client.SendAsync(
+                    group.HostId, b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, $"groups/{groupId}/leave")), RequestTimeout, CancellationToken.None);
+            }
         }
-        catch (PeerUnreachableException)
+        catch (Exception ex) when (ex is PeerUnreachableException || (group.Encrypted && ex is InvalidOperationException))
         {
-            logger.LogInformation("Left group {Group} while its Host is offline", groupId);
+            logger.LogInformation("Left group {Group} without its Host taking it: {Reason}", groupId, ex.Message);
         }
 
         await store.RemoveAsync(groupId);
@@ -485,7 +536,7 @@ public sealed partial class GroupService(
     /// <exception cref="PeerApiException">The Host refused.</exception>
     public async Task AcceptInvitationAsync(GroupInvitation invitation, CancellationToken cancellationToken = default)
     {
-        await RequestJoinAsync(invitation.HostId, invitation.GroupId, invitation.GroupName, null, cancellationToken);
+        await RequestJoinAsync(invitation.HostId, invitation.GroupId, invitation.GroupName, null, invitation.Encrypted, cancellationToken);
         DismissInvitation(invitation);
     }
 
@@ -526,7 +577,7 @@ public sealed partial class GroupService(
             return JoinRequestResult.RateLimited;
         }
 
-        var invitation = new GroupInvitation(body.GroupId, body.GroupName.Trim(), host, body.HostName.Trim());
+        var invitation = new GroupInvitation(body.GroupId, body.GroupName.Trim(), host, body.HostName.Trim(), body.Encrypted == true);
         lock (gate)
         {
             invitations.RemoveAll(i => i.GroupId == invitation.GroupId);
@@ -615,6 +666,12 @@ public sealed partial class GroupService(
                         // Without members: only messages are new.
                         if (state.Members.Count > 0)
                         {
+                            // Before the list: only who the owners' commands let in is taken from it.
+                            if ((group.Encrypted || state.Encrypted == true) && state.Version != since)
+                            {
+                                await keys.SyncAsync(groupId, group.HostId, stoppingToken);
+                            }
+
                             await ApplyAsync(group, state);
                             if (state.Owners is not null)
                             {
@@ -692,19 +749,21 @@ public sealed partial class GroupService(
             }
         }
 
-        string name = ValidName(state.Name, fallback: true);
-        IReadOnlyList<DeviceId>? owners = Owners(state.Owners);
         Group current = store.Get(group.Id) ?? group;
-        if (current.Role != GroupRole.Member || current.Name != name || !current.Members.SequenceEqual(members) || !SameOwners(current.Owners, owners)
-            || current.NewFromJoin != (state.NewFromJoin == true))
-        {
-            await store.SaveAsync(current with
+        Group said = await CheckedAsync(
+            current with
             {
-                Name = name, Role = GroupRole.Member, Members = members, Owners = owners, NewFromJoin = state.NewFromJoin == true,
-            });
+                Name = ValidName(state.Name, fallback: true), Role = GroupRole.Member, Members = members, Owners = Owners(state.Owners),
+                NewFromJoin = state.NewFromJoin == true, Encrypted = current.Encrypted || state.Encrypted == true,
+            },
+            sure: true);
+        if (current.Role != GroupRole.Member || current.Name != said.Name || !current.Members.SequenceEqual(said.Members) || !SameOwners(current.Owners, said.Owners)
+            || current.NewFromJoin != said.NewFromJoin || current.Encrypted != said.Encrypted)
+        {
+            await store.SaveAsync(said);
             if (current.Role == GroupRole.Pending)
             {
-                Notice?.Invoke(this, new GroupNotice(name, L.F("Bạn đã vào nhóm \"{0}\".", name)));
+                Notice?.Invoke(this, new GroupNotice(said.Name, L.F("Bạn đã vào nhóm \"{0}\".", said.Name)));
             }
         }
 
@@ -957,12 +1016,20 @@ public sealed partial class GroupService(
             return true;
         }
 
-        string name = ValidName(roster.Name, fallback: true);
-        IReadOnlyList<DeviceId>? owners = Owners(roster.Owners);
-        if (store.Get(groupId) is { } current
-            && (current.Name != name || current.HostOnlyChat != roster.HostOnly || !current.Members.SequenceEqual(members) || !SameOwners(current.Owners, owners)))
+        if (store.Get(groupId) is { } current)
         {
-            await store.SaveAsync(current with { Name = name, Members = members, HostOnlyChat = roster.HostOnly, Owners = owners });
+            // The list may be ahead of the commands we have; the server's next answer brings those.
+            Group said = await CheckedAsync(
+                current with
+                {
+                    Name = ValidName(roster.Name, fallback: true), Members = members, HostOnlyChat = roster.HostOnly, Owners = Owners(roster.Owners),
+                },
+                sure: false);
+            if (current.Name != said.Name || current.HostOnlyChat != said.HostOnlyChat || !current.Members.SequenceEqual(said.Members)
+                || !SameOwners(current.Owners, said.Owners))
+            {
+                await store.SaveAsync(said);
+            }
         }
 
         return true;
@@ -1039,7 +1106,8 @@ public sealed partial class GroupService(
                 ? [.. store.GetRequests(groupId).Where(r => r.State == JoinRequestState.Pending)
                     .Select(r => new GroupRequestEntry(r.PeerId.Value, r.Name, r.Host, r.Note, r.RequestedAt))]
                 : null,
-            group.IsOnServer ? group.NewFromJoin : null);
+            group.IsOnServer ? group.NewFromJoin : null,
+            Encrypted: group.Encrypted ? true : null);
         }
 
         return store.GetRequest(groupId, caller)?.State switch

@@ -175,7 +175,7 @@ Nhóm P2P giữ là P2P. Muốn lên máy chủ thì tạo nhóm mới trên má
 | **G4** ✅ (2026-12-22) | Tin nhắn qua máy chủ: `seq`, phát qua long-poll, lấy phần thiếu, số đếm theo tác giả, "Đã nhận" / "Đã xem", thu hồi / sửa / cảm xúc; máy chủ tắt thì chỉ đọc | G3 |
 | **G5** ✅ (2026-12-22) | File qua máy chủ: tải lên, tải về, hạn và hạn mức, người vào sau thấy file còn hạn; danh sách file có chữ ký | G3; §9 Q1 |
 | **G6** (một phần, 2026-12-22, §10) | Thử thật: máy chủ là laptop (cài MSI), PC + OPPO + Nubia; tắt máy chủ giữa chừng; một điện thoại offline qua đêm; loại người khi chủ nhóm offline; file lớn khi người gửi đã tắt máy; đo tốc độ tải lên qua dây 1 Gbps | G4, G5 |
-| **G7** | Mã hóa đầu-cuối cho nhóm có máy chủ: khóa nhóm, xoay khóa khi có người rời hay bị loại, người mới nhận khóa cho phần lịch sử được thấy; máy chủ chỉ giữ bản mã. Thiết kế riêng trước khi làm (§9 Q4) | G6 |
+| **G7** | Mã hóa đầu-cuối cho nhóm có máy chủ: khóa nhóm, xoay khóa khi có người rời hay bị loại, người mới nhận khóa cho phần lịch sử được thấy; máy chủ chỉ giữ bản mã. Thiết kế: [24](24-group-e2e.md); G7a xong (2026-12-22) | G6 |
 
 G1 độc lập, làm trước được.
 
@@ -210,7 +210,7 @@ G1 độc lập, làm trước được.
 | Q1 | Máy chủ có giữ file không? | **Có**, theo đề xuất: hạn mặc định 7 ngày và hạn mức mỗi nhóm (GPO). Không giữ thì chỗ yếu số 1 còn nguyên, mất nửa lý do có máy chủ |
 | Q2 | Ai được tạo nhóm trên máy chủ, có chủ nhóm phụ không? | Theo đề xuất: mặc định **mọi máy gọi được máy chủ**; GPO giới hạn theo danh sách. Chủ nhóm mời thêm **tối đa 2 chủ nhóm phụ** để mất máy không mất quyền quản trị |
 | Q3 | Máy chủ giữ tin bao lâu, người mới thấy từ đâu? | **Cấu hình được (GPO), mặc định giữ vĩnh viễn.** Người mới thấy toàn bộ tin còn giữ; tùy chọn nhóm "người mới chỉ thấy từ lúc vào" |
-| Q4 | Có cần máy chủ không đọc được tin (mã hóa đầu-cuối)? | **Có, nhưng sau các tính năng cơ bản** (G7, sau G6). Từ G2 tới G6 máy chủ đọc được tin; khóa nhóm và xoay khóa khi loại người thiết kế riêng ở G7 |
+| Q4 | Có cần máy chủ không đọc được tin (mã hóa đầu-cuối)? | **Có, nhưng sau các tính năng cơ bản** (G7, sau G6). Từ G2 tới G6 máy chủ đọc được tin; khóa nhóm và xoay khóa khi loại người thiết kế ở [24](24-group-e2e.md) |
 | Q5 | Chuyển nhóm P2P đang có lên máy chủ? | Theo đề xuất: **không chuyển**; tạo nhóm mới và mời lại |
 | Q6 | Máy chủ cài thế nào? | Theo đề xuất: **tùy chọn trong MSI hiện có** (`SERVER_MODE=1`), cùng phiên bản với app, cập nhật cùng lúc |
 | Q7 | Máy chủ có nhận cả chat 1-1 (hòm thư khi người kia offline)? | Theo đề xuất: **không**; 1-1 vẫn P2P như [15](15-chat.md). Cân nhắc lại sau G6 |

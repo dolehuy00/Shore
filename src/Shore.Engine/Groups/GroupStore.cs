@@ -33,9 +33,10 @@ public sealed record GroupChange(Group? Before, Group? After);
 /// Null for a group its Host manages.
 /// </param>
 /// <param name="NewFromJoin">On a group server: who joins sees only what is written from then on, not all it keeps (§9 Q3).</param>
+/// <param name="Encrypted">On a group server that cannot read it (docs/24-group-e2e.md). Once so, always so.</param>
 public sealed record Group(
     string Id, string Name, DeviceId HostId, GroupRole Role, IReadOnlyList<GroupMember> Members, bool HostOnlyChat = false,
-    IReadOnlyList<DeviceId>? Owners = null, bool NewFromJoin = false)
+    IReadOnlyList<DeviceId>? Owners = null, bool NewFromJoin = false, bool Encrypted = false)
 {
     public bool Contains(DeviceId id) => Members.Any(m => m.DeviceId == id);
 
@@ -100,7 +101,7 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         await using SqliteConnection connection = await database.OpenAsync(cancellationToken);
-        var groupRows = await connection.QueryAsync<GroupRow>("SELECT GroupId, Name, HostDeviceId, IsHostedByMe, State, HostOnlyChat, Owners, NewFromJoin FROM Groups;");
+        var groupRows = await connection.QueryAsync<GroupRow>("SELECT GroupId, Name, HostDeviceId, IsHostedByMe, State, HostOnlyChat, Owners, NewFromJoin, Encrypted FROM Groups;");
         var memberRows = (await connection.QueryAsync<MemberRow>(
             "SELECT GroupId, DeviceId, DisplayName, IsHost FROM GroupMembers ORDER BY JoinedAt;")).ToLookup(m => m.GroupId);
         var requestRows = await connection.QueryAsync<RequestRow>(
@@ -181,12 +182,14 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
     /// Whether group messages may come and go now: always, unless the group is "Chỉ nhắn khi Host online" or on a group
     /// server, which its messages go through (docs/23-group-server.md §5.5), and we have
     /// not heard from its Host within <see cref="HostFresh"/>, or the last try failed. The Host itself always may.
+    /// Never in an encrypted group until messages are encrypted (docs/24-group-e2e.md §11, G7b).
     /// </summary>
     public bool CanChat(string groupId)
     {
         lock (gate)
         {
             return settings.Current.GroupsEnabled && groups.TryGetValue(groupId, out Group? group) && group.Role != GroupRole.Pending
+                && !group.Encrypted
                 && (group.Role == GroupRole.Host || !NeedsHost(group)
                     || (!hostLost.Contains(groupId) && timeProvider.GetUtcNow().ToUnixTimeMilliseconds() - synced.GetValueOrDefault(groupId) <= (long)HostFresh.TotalMilliseconds));
         }
@@ -333,16 +336,16 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
         await using SqliteTransaction transaction = connection.BeginTransaction();
         await connection.ExecuteAsync(
             """
-            INSERT INTO Groups (GroupId, Name, HostDeviceId, IsHostedByMe, CreatedAt, JoinedAt, State, HostOnlyChat, Owners, NewFromJoin)
-            VALUES (@Id, @Name, @HostId, @IsHost, @now, @now, @State, @HostOnlyChat, @owners, @NewFromJoin)
+            INSERT INTO Groups (GroupId, Name, HostDeviceId, IsHostedByMe, CreatedAt, JoinedAt, State, HostOnlyChat, Owners, NewFromJoin, Encrypted)
+            VALUES (@Id, @Name, @HostId, @IsHost, @now, @now, @State, @HostOnlyChat, @owners, @NewFromJoin, @Encrypted)
             ON CONFLICT (GroupId) DO UPDATE SET Name = excluded.Name, State = excluded.State, HostOnlyChat = excluded.HostOnlyChat, Owners = excluded.Owners,
-              NewFromJoin = excluded.NewFromJoin;
+              NewFromJoin = excluded.NewFromJoin, Encrypted = excluded.Encrypted;
             """,
             new
             {
                 group.Id, group.Name, HostId = group.HostId.Value, IsHost = group.Role == GroupRole.Host, now, State = StateName(group.Role), group.HostOnlyChat,
                 owners = group.IsOnServer ? string.Join(' ', group.Owners!.Select(o => o.Value)) : null,
-                group.NewFromJoin,
+                group.NewFromJoin, group.Encrypted,
             },
             transaction);
         await connection.ExecuteAsync("DELETE FROM GroupDepartures WHERE GroupId = @Id;", new { group.Id }, transaction);
@@ -416,6 +419,9 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
             DELETE FROM ServerChatAuthors WHERE GroupId = @groupId;
             DELETE FROM ServerChatMembers WHERE GroupId = @groupId;
             DELETE FROM ServerOffers WHERE GroupId = @groupId;
+            DELETE FROM GroupEpochs WHERE GroupId = @groupId;
+            DELETE FROM GroupKeyWraps WHERE GroupId = @groupId;
+            DELETE FROM GroupKeyCards WHERE GroupId = @groupId;
             DELETE FROM Groups WHERE GroupId = @groupId;
             """,
             new { groupId });
@@ -544,6 +550,8 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
 
         public long NewFromJoin { get; init; }
 
+        public long Encrypted { get; init; }
+
         public Group ToGroup(IEnumerable<MemberRow> members) => new(
             GroupId,
             Name,
@@ -552,7 +560,8 @@ public sealed class GroupStore(SqliteDatabase database, TrustStore trust, Settin
             [.. members.Select(m => new GroupMember(DeviceId.Parse(m.DeviceId), m.DisplayName ?? "", m.IsHost != 0))],
             HostOnlyChat != 0,
             Owners is { Length: > 0 } owners ? [.. owners.Split(' ').Select(DeviceId.Parse)] : null,
-            NewFromJoin != 0);
+            NewFromJoin != 0,
+            Encrypted != 0);
     }
 
     private sealed class MemberRow

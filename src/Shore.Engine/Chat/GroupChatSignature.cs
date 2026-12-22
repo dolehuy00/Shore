@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Shore.Core.Identity;
 using Shore.Engine.Api;
+using Shore.Engine.Groups;
 
 namespace Shore.Engine.Chat;
 
@@ -43,6 +44,11 @@ internal static class GroupChatSignature
     /// <summary>A member list with owners (a group on a group server): a different purpose, so neither passes for the other.</summary>
     private const string RosterPurpose2 = "shore-group-roster/2";
     private const string CommandPurpose = "shore-group-command/1";
+
+    /// <summary>In an encrypted group (docs/24-group-e2e.md §3): with the hash of the command before it.</summary>
+    private const string CommandPurpose2 = "shore-group-command/2";
+    private const string CardPurpose = "shore-key-card/1";
+    private const string EpochPurpose = "shore-group-epoch/1";
 
     public static byte[] SignMessage(ECDsa key, GroupChatContent content) =>
         key.SignData(MessageBytes(content), HashAlgorithmName.SHA256);
@@ -232,16 +238,92 @@ internal static class GroupChatSignature
     public static bool VerifyCommand(string groupId, DeviceId author, GroupCommandBody command) =>
         command.Key is { Length: > 0 } && command.Sig is { Length: > 0 } && Verify(command.Key, command.Sig, author, CommandBytes(groupId, author, command));
 
+    /// <summary>What the next command names as the one before it, and what an encrypted group has its id from. Lower-case hex.</summary>
+    public static string HashCommand(string groupId, GroupCommandBody command) =>
+        Convert.ToHexStringLower(SHA256.HashData(CommandBytes(groupId, DeviceId.FromSubjectPublicKeyInfo(command.Key), command)));
+
+    /// <summary>Signs our key for being given group keys (docs/24-group-e2e.md §4.1).</summary>
+    public static byte[] SignCard(ECDsa key, KeyCard card) =>
+        key.SignData(CardBytes(DeviceId.FromSubjectPublicKeyInfo(card.DeviceKey), card), HashAlgorithmName.SHA256);
+
+    /// <summary>The card of <paramref name="owner"/>, with a key that can be used.</summary>
+    public static bool VerifyCard(DeviceId owner, KeyCard? card)
+    {
+        if (card is not { DeviceKey.Length: > 0, EncryptionKey.Length: > 0, Sig.Length: > 0 } || !Verify(card.DeviceKey, card.Sig, owner, CardBytes(owner, card)))
+        {
+            return false;
+        }
+
+        try
+        {
+            using ECDiffieHellman key = ECDiffieHellman.Create();
+            key.ImportSubjectPublicKeyInfo(card.EncryptionKey, out _);
+            return key.KeySize == 256;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Signs a new key of an encrypted group (docs/24-group-e2e.md §4.2). The wraps are not in it: each proves itself by
+    /// holding the key that <see cref="GroupEpochBody.Commit"/> says.
+    /// </summary>
+    public static byte[] SignEpoch(ECDsa key, string groupId, GroupEpochBody epoch) => key.SignData(EpochBytes(groupId, epoch), HashAlgorithmName.SHA256);
+
+    public static bool VerifyEpoch(string groupId, GroupEpochBody epoch, out DeviceId author)
+    {
+        author = default;
+        if (epoch is not { Head: not null, Commit.Length: > 0, Key.Length: > 0, Sig.Length: > 0, Wraps: not null }
+            || !epoch.Wraps.All(w => w is { DeviceId: not null, Ephemeral.Length: > 0 and <= 200, Sealed.Length: GroupKeyCrypto.SealedBytes }))
+        {
+            return false;
+        }
+
+        author = DeviceId.FromSubjectPublicKeyInfo(epoch.Key);
+        return Verify(epoch.Key, epoch.Sig, author, EpochBytes(groupId, epoch));
+    }
+
+    private static byte[] CardBytes(DeviceId owner, KeyCard card)
+    {
+        using var stream = new MemoryStream();
+        Write(stream, CardPurpose);
+        Write(stream, owner.Value);
+        Write(stream, card.EncryptionKey);
+        Write(stream, card.CreatedAt);
+        return stream.ToArray();
+    }
+
+    private static byte[] EpochBytes(string groupId, GroupEpochBody epoch)
+    {
+        using var stream = new MemoryStream();
+        Write(stream, EpochPurpose);
+        Write(stream, groupId);
+        Write(stream, (long)epoch.Epoch);
+        Write(stream, DeviceId.FromSubjectPublicKeyInfo(epoch.Key).Value);
+        Write(stream, epoch.Head);
+        Write(stream, epoch.Commit);
+        Write(stream, epoch.Previous ?? []);
+        return stream.ToArray();
+    }
+
     private static byte[] CommandBytes(string groupId, DeviceId author, GroupCommandBody command)
     {
         using var stream = new MemoryStream();
-        Write(stream, CommandPurpose);
-        Write(stream, groupId);
+        Write(stream, command.Prev is null ? CommandPurpose : CommandPurpose2);
+        // An encrypted group's id comes from its first command, so it cannot be in it.
+        Write(stream, command is { Prev: not null, Kind: GroupCommandKinds.Create } ? "" : groupId);
         Write(stream, author.Value);
         Write(stream, command.Kind);
         Write(stream, command.Target ?? "");
         Write(stream, command.Text ?? "");
         Write(stream, command.IssuedAt);
+        if (command.Prev is not null)
+        {
+            Write(stream, command.Prev);
+        }
+
         return stream.ToArray();
     }
 

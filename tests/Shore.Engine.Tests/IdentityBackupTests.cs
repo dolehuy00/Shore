@@ -34,9 +34,11 @@ public sealed class IdentityBackupTests : IDisposable
     {
         string file = Path.Combine(oldPc.Root, "huy" + IdentityBackup.FileExtension);
         DeviceId original;
+        byte[] encryptionKey;
         await using (EngineHost host = await EngineHost.StartAsync(oldPc))
         {
             original = host.DeviceId;
+            encryptionKey = host.Get<ShoreEngine>().EncryptionKey.Card.EncryptionKey;
             var trust = host.Get<TrustStore>();
             await trust.SetTrustedAsync(Mai, "Mai", "PC-QA-07", Ct);
             await trust.SetAliasAsync(Mai, "Mai QA", Ct);
@@ -63,6 +65,7 @@ public sealed class IdentityBackupTests : IDisposable
         {
             Assert.Equal(original, restarted.DeviceId);
             Assert.True(restarted.Get<ShoreEngine>().Identity.Certificate.HasPrivateKey);
+            Assert.Equal(encryptionKey, restarted.Get<ShoreEngine>().EncryptionKey.Card.EncryptionKey);
 
             var trust = restarted.Get<TrustStore>();
             Assert.Equal(new PeerRecord(Mai, "Mai", "PC-QA-07", "Mai QA", TrustLevel.Trusted, 1024), trust.Get(Mai));

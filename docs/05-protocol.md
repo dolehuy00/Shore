@@ -143,6 +143,12 @@ Quyền `Any` ở middleware; handler tự quyết theo DeviceId người gọi.
 | GET | `/groups/{groupId}/roster?since=` | Thành viên (theo danh sách máy được gọi) | Danh sách Host đã ký mà máy này đang giữ, nếu `version` lớn hơn `since` → `{ groupId, version, name, hostId, hostKey, members: [{ deviceId, name, isHost }], removed: [{ deviceId, at, backAt? }], sig, hostOnly }`; không thì `204`. Cho thành viên không gọi được Host ([07 §4.1](07-groups.md)) |
 | POST | `/groups/{groupId}/leave` | Any | Rời nhóm, hoặc rút yêu cầu đang chờ |
 | POST | `/groups/{groupId}/commands` | Any; chỉ trên máy chủ nhóm | Lệnh của chủ nhóm, ký bằng khóa thiết bị: `{ kind, target, text, issuedAt, key, sig, authorName }` → `204`. `kind`: `create` (ai cũng được), `approve`, `decline`, `invite`, `remove`, `rename`, `close`, `add-owner`, `remove-owner`, `history`. `400` sai chữ ký hay lệnh phát lại, `403 not_owner`, `404` không có nhóm hay máy không phải máy chủ, `409` id đã dùng, `503` hết giới hạn ([23 §5.2](23-group-server.md)) |
+| GET | `/groups/{groupId}/keys?after=&epoch=` | Thành viên; máy chủ nhóm, nhóm mã hóa ([24](24-group-e2e.md)) | Lệnh từ thứ `after`, đợt khóa từ `epoch` → `{ length, commands, cards, epochs, waiting }`; `wraps` trong mỗi đợt chỉ có khóa bọc cho người gọi |
+| POST | `/groups/{groupId}/keys` | Như trên | Đợt khóa mới: `{ epoch, head, commit, previous?, key, sig, wraps }` → `204`; không dựa trên lệnh mới nhất, hay đợt đang có còn dùng được: `409` `out_of_date` |
+| POST | `/groups/{groupId}/keys/wraps` | Như trên | `{ epoch, wraps }`: trao khóa cho thành viên còn thiếu → `204` |
+| POST | `/groups/{groupId}/card` | Như trên | Thẻ khóa của người gọi `{ deviceKey, encryptionKey, createdAt, sig }` → `204` |
+
+Nhóm mã hóa: `commands` thêm `prev` (mã băm lệnh trước, `""` ở lệnh đầu; sai thì `409` `out_of_date`) và `card` (với `create`, `invite`), thêm `kind` `leave` do chính người rời ký; `join-requests` thêm `card`; lời mời thêm `encrypted: true` và được trả lời `{ card }`; `state` thêm `encrypted: true`.
 
 Nhóm trên máy chủ nhóm (G3): `state` thêm `owners` (chủ nhóm trước), và với chủ nhóm thêm `requests: [{ deviceId, name, host, note, requestedAt }]`; `roster` thêm `owners`, ký với mục đích `shore-group-roster/2`.
 

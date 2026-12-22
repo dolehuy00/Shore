@@ -26,9 +26,12 @@ public sealed partial class OfferService
     /// <summary>A hash that takes longer after the file went up is asked for again with the next try.</summary>
     private static readonly TimeSpan SignWait = TimeSpan.FromMinutes(2);
 
-    /// <summary>The group server the offer goes to: when it is for everyone in a group on one. To some of them, it goes straight to each.</summary>
+    /// <summary>
+    /// The group server the offer goes to: when it is for everyone in a group on one. To some of them, it goes straight to
+    /// each; so does any in an encrypted group until files are encrypted (docs/24-group-e2e.md §11, G7c).
+    /// </summary>
     private DeviceId? ServerFor(string? groupId, IReadOnlyList<DeviceId> recipients) =>
-        groupId is not null && groups.Get(groupId) is { IsOnServer: true, Role: not GroupRole.Host } group
+        groupId is not null && groups.Get(groupId) is { IsOnServer: true, Encrypted: false, Role: not GroupRole.Host } group
         && group.People.Where(p => p.DeviceId != engine.Identity.DeviceId).All(p => recipients.Contains(p.DeviceId))
             ? group.HostId
             : null;

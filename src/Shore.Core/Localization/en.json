@@ -789,6 +789,8 @@
   "Máy chủ nhóm đang offline.": "The group server is offline.",
   "Bạn không còn quản trị nhóm này.": "You no longer manage this group.",
   "Đã tới giới hạn của máy chủ nhóm (số nhóm, thành viên hay chủ nhóm phụ).": "The group server's limit is reached (groups, members or co-owners).",
+  "Máy chủ nhóm đưa danh sách thành viên không đúng chữ ký của chủ nhóm.": "The group server gives a member list that the group's owners did not sign.",
+  "Máy này cần cập nhật Shore để vào nhóm mã hóa.": "This device needs a newer Shore to join an encrypted group.",
   "Máy chủ nhóm không nhận lệnh này.": "The group server did not accept this.",
   "Chủ nhóm không rời nhóm được; hãy đóng nhóm.": "The group owner cannot leave the group; close it instead.",
   "Chủ nhóm": "Owner",

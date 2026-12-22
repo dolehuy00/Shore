@@ -28,6 +28,8 @@ public static class PeerApiEndpoints
         var bridge = services.GetRequiredService<BridgeRegistry>();
         var groupStore = services.GetRequiredService<GroupStore>();
         var groups = services.GetRequiredService<GroupService>();
+        var serverKeys = services.GetRequiredService<GroupServerKeys>();
+        var engine = services.GetRequiredService<ShoreEngine>();
         var profile = services.GetRequiredService<DirectoryProfileService>();
         var audio = services.GetRequiredService<AudioService>();
         var chat = services.GetRequiredService<ChatService>();
@@ -170,13 +172,31 @@ public static class PeerApiEndpoints
             await request.ReadJsonAsync<GroupCommandBody>() is not { } body ? Invalid()
             : await groups.HandleCommandAsync(request.Caller, request.Route("groupId"), body) switch
             {
-                GroupCommandResult.Done => NoContent(),
-                GroupCommandResult.NotFound => NotFound(),
                 GroupCommandResult.NotOwner => PeerResponse.Problem(HttpStatusCode.Forbidden, ApiErrorCodes.NotOwner),
                 GroupCommandResult.Full => Busy(),
                 GroupCommandResult.Exists => PeerResponse.Problem(HttpStatusCode.Conflict, ApiErrorCodes.InvalidRequest),
-                _ => Invalid(),
+                var result => KeyAnswer(result),
             });
+
+        // On a group server, of an encrypted group (docs/24-group-e2e.md): what its members signed and sealed for each other.
+        api.Map("GET", "/groups/{groupId}/keys", RequiredAccess.AnyPeer, async request =>
+            await serverKeys.GetAsync(
+                    request.Caller, request.Route("groupId"), (int)(request.QueryInt64("after") ?? 0), (int)(request.QueryInt64("epoch") ?? 1))
+                is { } keys
+                ? PeerResponse.Json(keys)
+                : NotFound());
+
+        api.Map("POST", "/groups/{groupId}/keys", RequiredAccess.AnyPeer, async request =>
+            await request.ReadJsonAsync<GroupEpochBody>() is not { } body ? Invalid()
+            : KeyAnswer(await groups.HandleEpochAsync(request.Caller, request.Route("groupId"), body)));
+
+        api.Map("POST", "/groups/{groupId}/keys/wraps", RequiredAccess.AnyPeer, async request =>
+            await request.ReadJsonAsync<GroupWrapsBody>() is not { } body ? Invalid()
+            : KeyAnswer(await groups.HandleWrapsAsync(request.Caller, request.Route("groupId"), body)));
+
+        api.Map("POST", "/groups/{groupId}/card", RequiredAccess.AnyPeer, async request =>
+            await request.ReadJsonAsync<KeyCard>() is not { } body ? Invalid()
+            : KeyAnswer(await groups.HandleCardAsync(request.Caller, request.Route("groupId"), body)));
 
         // On the Host: someone asks to join (or accepts our invitation).
         api.Map("POST", "/groups/{groupId}/join-requests", RequiredAccess.AnyPeer, async request =>
@@ -227,7 +247,9 @@ public static class PeerApiEndpoints
             await request.ReadJsonAsync<GroupInvitationBody>() is not { } body ? Invalid()
             : groups.HandleInvitation(request.Caller, body) switch
             {
-                JoinRequestResult.Pending or JoinRequestResult.Member => PeerResponse.Empty(HttpStatusCode.Accepted),
+                JoinRequestResult.Pending or JoinRequestResult.Member => body.Encrypted == true
+                    ? PeerResponse.Json(new GroupInvitationAnswer(engine.EncryptionKey.Card), HttpStatusCode.Accepted)
+                    : PeerResponse.Empty(HttpStatusCode.Accepted),
                 JoinRequestResult.RateLimited => PeerResponse.Problem(HttpStatusCode.TooManyRequests, ApiErrorCodes.RateLimited),
                 JoinRequestResult.NotFound => NotFound(),
                 _ => Invalid(),
@@ -351,6 +373,15 @@ public static class PeerApiEndpoints
     private static PeerResponse Busy() => PeerResponse.Problem(HttpStatusCode.ServiceUnavailable, ApiErrorCodes.Busy);
 
     private static PeerResponse Invalid() => PeerResponse.Problem(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest);
+
+    /// <summary>What a group server says to a command or to keys.</summary>
+    private static PeerResponse KeyAnswer(GroupCommandResult result) => result switch
+    {
+        GroupCommandResult.Done => NoContent(),
+        GroupCommandResult.NotFound => NotFound(),
+        GroupCommandResult.OutOfDate => PeerResponse.Problem(HttpStatusCode.Conflict, ApiErrorCodes.OutOfDate),
+        _ => Invalid(),
+    };
 
     /// <summary>Directory pictures are JPEG, sometimes PNG.</summary>
     private static string AvatarContentType(byte[] photo) =>

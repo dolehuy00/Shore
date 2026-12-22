@@ -17,6 +17,7 @@ public sealed class ShoreEngine(
     SettingsService settings,
     MigrationRunner migrations,
     IdentityStore identityStore,
+    EncryptionKeyStore encryptionKeys,
     TrustStore trustStore,
     GroupStore groupStore,
     IdentityBackup backup,
@@ -24,10 +25,13 @@ public sealed class ShoreEngine(
     ILogger<ShoreEngine> logger) : IDisposable
 {
     private DeviceIdentity? identity;
+    private DeviceEncryptionKey? encryptionKey;
 
     public bool IsInitialized => identity is not null;
 
     public DeviceIdentity Identity => identity ?? throw new InvalidOperationException("Engine has not been initialized.");
+
+    public DeviceEncryptionKey EncryptionKey => encryptionKey ?? throw new InvalidOperationException("Engine has not been initialized.");
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -42,7 +46,9 @@ public sealed class ShoreEngine(
         await trustStore.LoadAsync(cancellationToken);
         await groupStore.LoadAsync(cancellationToken);
         await backup.ApplyPendingRestoreAsync(cancellationToken);
-        identity = identityStore.LoadOrCreate();
+        DeviceIdentity loaded = identityStore.LoadOrCreate();
+        encryptionKey = encryptionKeys.LoadOrCreate(loaded);
+        identity = loaded;
         audit.Self = identity.DeviceId;
 
         logger.LogInformation(
@@ -52,5 +58,9 @@ public sealed class ShoreEngine(
             paths.DataDirectory);
     }
 
-    public void Dispose() => identity?.Dispose();
+    public void Dispose()
+    {
+        encryptionKey?.Dispose();
+        identity?.Dispose();
+    }
 }

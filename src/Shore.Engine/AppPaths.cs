@@ -19,6 +19,9 @@ public sealed class AppPaths
 
     public string IdentityFile => Path.Combine(DataDirectory, "identity.pfx.dpapi");
 
+    /// <summary>The key others seal group keys for (docs/24-group-e2e.md §4.1), protected like the identity.</summary>
+    public string EncryptionKeyFile => Path.Combine(DataDirectory, "encryption.key.dpapi");
+
     public string DatabaseFile => Path.Combine(DataDirectory, "shore.db");
 
     public string SettingsFile => Path.Combine(DataDirectory, "settings.json");

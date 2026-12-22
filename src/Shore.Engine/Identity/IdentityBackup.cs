@@ -39,6 +39,7 @@ public sealed class OpenedBackup
 public sealed class IdentityBackup(
     AppPaths paths,
     IdentityStore identityStore,
+    EncryptionKeyStore encryptionKeys,
     TrustStore trust,
     GroupStore groups,
     ISecretProtector protector,
@@ -62,6 +63,7 @@ public sealed class IdentityBackup(
         ArgumentOutOfRangeException.ThrowIfLessThan(password.Length, MinPasswordLength, nameof(password));
 
         byte[] pkcs12 = identityStore.ReadPkcs12();
+        byte[]? encryptionKey = encryptionKeys.Read();
         BackupPayload payload;
         try
         {
@@ -75,11 +77,13 @@ public sealed class IdentityBackup(
                 [.. trust.GetAll(TrustLevel.Trusted).Concat(trust.GetAll(TrustLevel.Blocked)).Select(BackupContact.From)],
                 [.. groups.GetAll().Select(BackupGroup.From)],
                 // Contacts carry theirs; these are for the others (members of a group we are not connected with).
-                [.. trust.GetAliases().Where(a => trust.Get(a.Key) is null).Select(a => new BackupAlias(a.Key.Value, a.Value))]);
+                [.. trust.GetAliases().Where(a => trust.Get(a.Key) is null).Select(a => new BackupAlias(a.Key.Value, a.Value))],
+                encryptionKey is null ? null : Convert.ToBase64String(encryptionKey));
         }
         finally
         {
             CryptographicOperations.ZeroMemory(pkcs12);
+            CryptographicOperations.ZeroMemory(encryptionKey);
         }
 
         byte[] file = Encrypt(JsonSerializer.SerializeToUtf8Bytes(payload, BackupJsonContext.Default.BackupPayload), password);
@@ -209,6 +213,11 @@ public sealed class IdentityBackup(
                 CryptographicOperations.ZeroMemory(pkcs12);
             }
 
+            // Backups made before there was one: a new one is made, and members give it the group keys again.
+            byte[]? encryptionKey = payload.EncryptionKey is null ? null : Convert.FromBase64String(payload.EncryptionKey);
+            encryptionKeys.Set(encryptionKey);
+            CryptographicOperations.ZeroMemory(encryptionKey);
+
             File.Delete(path);
             logger.LogInformation("Identity {DeviceId} restored with {Contacts} contacts and {Groups} groups",
                 payload.DeviceId, payload.Contacts.Count, payload.Groups.Count);
@@ -298,7 +307,8 @@ internal sealed record BackupPayload(
     string Identity,
     IReadOnlyList<BackupContact> Contacts,
     IReadOnlyList<BackupGroup> Groups,
-    IReadOnlyList<BackupAlias>? Aliases = null);
+    IReadOnlyList<BackupAlias>? Aliases = null,
+    string? EncryptionKey = null);
 
 /// <summary>"Tên gợi nhớ" of someone who is not a contact (a group member we are not connected with).</summary>
 internal sealed record BackupAlias(string DeviceId, string Alias);
@@ -312,7 +322,7 @@ internal sealed record BackupContact(string DeviceId, string DisplayName, string
 internal sealed record BackupMember(string DeviceId, string Name, bool IsHost);
 
 /// <param name="Role">"host", "member" or "pending".</param>
-internal sealed record BackupGroup(string Id, string Name, string HostId, string Role, IReadOnlyList<BackupMember> Members)
+internal sealed record BackupGroup(string Id, string Name, string HostId, string Role, IReadOnlyList<BackupMember> Members, bool Encrypted = false)
 {
     public static BackupGroup From(Group group) => new(
         group.Id,
@@ -324,7 +334,8 @@ internal sealed record BackupGroup(string Id, string Name, string HostId, string
             GroupRole.Pending => "pending",
             _ => "member",
         },
-        [.. group.Members.Select(m => new BackupMember(m.DeviceId.Value, m.Name, m.IsHost))]);
+        [.. group.Members.Select(m => new BackupMember(m.DeviceId.Value, m.Name, m.IsHost))],
+        group.Encrypted);
 
     public Group? ToGroup()
     {
@@ -348,7 +359,7 @@ internal sealed record BackupGroup(string Id, string Name, string HostId, string
             }
         }
 
-        return new Group(Id, Name, host, role, members);
+        return new Group(Id, Name, host, role, members, Encrypted: Encrypted);
     }
 }
 

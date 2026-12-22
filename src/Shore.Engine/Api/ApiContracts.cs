@@ -97,7 +97,8 @@ public sealed record BridgePeersResponse(long Version, bool Full, IReadOnlyList<
 public sealed record BridgePeer(string DeviceId, string Name, string Host, string Os, string App, string Status, string Address, int Port, string? Dept = null, string? Avatar = null);
 
 /// <summary>Body of <c>POST /api/v1/groups/{groupId}/join-requests</c>, sent to the Host. Name and host are shown to the Host.</summary>
-public sealed record GroupJoinRequestBody(string Name, string Host, string? Note);
+/// <param name="Card">For an encrypted group, which cannot let us in without it (docs/24-group-e2e.md §4.4).</param>
+public sealed record GroupJoinRequestBody(string Name, string Host, string? Note, KeyCard? Card = null);
 
 /// <summary>Response of a join request: <see cref="GroupStatus.Pending"/> or, when the Host had invited us, <see cref="GroupStatus.Member"/>.</summary>
 public sealed record GroupJoinResponse(string Status);
@@ -109,11 +110,13 @@ public sealed record GroupJoinResponse(string Status);
 /// when answering, against which members read the times in it (neither from a Host before them).
 /// On a group server (docs/23-group-server.md §5.2): <see cref="Owners"/>, and for them the join requests waiting;
 /// <see cref="NewFromJoin"/>: who joins sees only what is written from then on. <see cref="Chat"/>: the group's log has
-/// something new for the caller; when only that is new, the members and the list are left out.
+/// something new for the caller; when only that is new, the members and the list are left out. <see cref="Encrypted"/>:
+/// the server cannot read the group (docs/24-group-e2e.md); its members take who is in it from <see cref="GroupKeysResponse"/>.
 /// </summary>
 public sealed record GroupStateResponse(
     string Status, long Version, string Name, IReadOnlyList<GroupMemberEntry> Members, GroupRoster? Roster = null, DateTimeOffset? Now = null,
-    IReadOnlyList<string>? Owners = null, IReadOnlyList<GroupRequestEntry>? Requests = null, bool? NewFromJoin = null, bool? Chat = null);
+    IReadOnlyList<string>? Owners = null, IReadOnlyList<GroupRequestEntry>? Requests = null, bool? NewFromJoin = null, bool? Chat = null,
+    bool? Encrypted = null);
 
 /// <summary>Someone asking to join a group on a group server, for its owners to decide.</summary>
 public sealed record GroupRequestEntry(string DeviceId, string Name, string Host, string? Note, DateTimeOffset RequestedAt);
@@ -154,9 +157,13 @@ public static class GroupStatus
 /// <summary>
 /// Body of <c>POST /api/v1/groups/invitations</c>: a Host invites the callee into one of its groups. From an owner of a
 /// group on a group server, <see cref="HostId"/> is the server, where the join request goes; <see cref="HostName"/> is
-/// then the owner's name.
+/// then the owner's name. <see cref="Encrypted"/>: the server cannot read the group; the callee answers with
+/// <see cref="GroupInvitationAnswer"/>, and joins as such whatever the server says.
 /// </summary>
-public sealed record GroupInvitationBody(string GroupId, string GroupName, string HostName, string? HostId = null);
+public sealed record GroupInvitationBody(string GroupId, string GroupName, string HostName, string? HostId = null, bool? Encrypted = null);
+
+/// <summary>Answer to an invitation into an encrypted group: what the owner seals the group key for.</summary>
+public sealed record GroupInvitationAnswer(KeyCard Card);
 
 /// <summary>
 /// Body of <c>POST /api/v1/groups/{groupId}/commands</c>, sent by an owner to the group server (docs/23-group-server.md §5.2),
@@ -167,7 +174,50 @@ public sealed record GroupInvitationBody(string GroupId, string GroupName, strin
 /// <param name="Target">The device it is about: who is approved, declined, invited, removed, made or no longer co-owner.</param>
 /// <param name="Text">The name of a new or renamed group, or of the person invited.</param>
 /// <param name="AuthorName">The owner's own name, as in a join request: not signed, only shown (on creating the group).</param>
-public sealed record GroupCommandBody(string Kind, string? Target, string? Text, long IssuedAt, byte[] Key, byte[] Sig, string? AuthorName = null);
+/// <param name="Prev">
+/// In an encrypted group (docs/24-group-e2e.md §3): hash of the command before this one, "" for the first; null in others,
+/// and for a decline.
+/// </param>
+/// <param name="Card">On creating an encrypted group, the owner's; with an invitation into one, that of who is invited. Has its own signature.</param>
+public sealed record GroupCommandBody(
+    string Kind, string? Target, string? Text, long IssuedAt, byte[] Key, byte[] Sig, string? AuthorName = null, string? Prev = null, KeyCard? Card = null);
+
+/// <summary>
+/// A device's key that group keys are sealed for (docs/24-group-e2e.md §4.1), signed by its device key, so a group server
+/// passing it on cannot put another in its place. A newer <see cref="CreatedAt"/> (ms) replaces an older.
+/// </summary>
+/// <param name="DeviceKey">SubjectPublicKeyInfo; its hash is the DeviceId.</param>
+/// <param name="EncryptionKey">SubjectPublicKeyInfo, P-256, for ECDH.</param>
+public sealed record KeyCard(byte[] DeviceKey, byte[] EncryptionKey, long CreatedAt, byte[] Sig);
+
+/// <summary>
+/// A key of an encrypted group (docs/24-group-e2e.md §4.2), body of <c>POST /api/v1/groups/{groupId}/keys</c> from a member.
+/// </summary>
+/// <param name="Epoch">From 1, one more each time.</param>
+/// <param name="Head">Hash of the newest command its author knew: who is in the group by that one gets the key.</param>
+/// <param name="Commit">Says which key it is without giving it away.</param>
+/// <param name="Previous">The key before, for who has this one; null when someone came who may not read what was written with it.</param>
+/// <param name="Key">The author's device key.</param>
+/// <param name="Wraps">The key for each member; in an answer to a member, only theirs.</param>
+public sealed record GroupEpochBody(int Epoch, string Head, byte[] Commit, byte[]? Previous, byte[] Key, byte[] Sig, IReadOnlyList<GroupKeyWrap> Wraps);
+
+/// <summary>A group key sealed for one member's key card, the one made at <paramref name="CardAt"/>.</summary>
+public sealed record GroupKeyWrap(string DeviceId, long CardAt, byte[] Ephemeral, byte[] Sealed);
+
+/// <summary>Body of <c>POST /api/v1/groups/{groupId}/keys/wraps</c>: a key given to members who did not have it.</summary>
+public sealed record GroupWrapsBody(int Epoch, IReadOnlyList<GroupKeyWrap> Wraps);
+
+/// <summary>
+/// Answer of <c>GET /api/v1/groups/{groupId}/keys?after=&amp;epoch=</c> on a group server: commands after that many, and keys
+/// from that one on. Everything in it is signed by members; the caller believes nothing else.
+/// </summary>
+/// <param name="Length">How many commands there are.</param>
+/// <param name="Cards">Of everyone in the group; for its owners, also of who asks to join.</param>
+/// <param name="Waiting">Members without a key they may have, for whoever has it to give it to them.</param>
+public sealed record GroupKeysResponse(
+    int Length, IReadOnlyList<GroupCommandBody> Commands, IReadOnlyList<KeyCard> Cards, IReadOnlyList<GroupEpochBody> Epochs, IReadOnlyList<GroupKeyNeed> Waiting);
+
+public sealed record GroupKeyNeed(string DeviceId, int Epoch);
 
 public static class GroupCommandKinds
 {
@@ -183,6 +233,9 @@ public static class GroupCommandKinds
 
     /// <summary>What who joins sees: <see cref="GroupCommandBody.Text"/> "all", or "join" for only what is written from then on.</summary>
     public const string History = "history";
+
+    /// <summary>In an encrypted group only: a member leaves, by its own signature (elsewhere, <c>POST …/leave</c>).</summary>
+    public const string Leave = "leave";
 }
 
 /// <summary>
@@ -347,6 +400,9 @@ public static class ApiErrorCodes
 
     /// <summary>A command to a group server from someone who is not (or no longer) an owner allowed to give it.</summary>
     public const string NotOwner = "not_owner";
+
+    /// <summary>In an encrypted group, a command or key made without knowing the newest command or key: get it and try again.</summary>
+    public const string OutOfDate = "out_of_date";
 
     /// <summary>A group server has a message of that author with that number or a later one: number it again.</summary>
     public const string NumberTaken = "number_taken";

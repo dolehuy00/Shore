@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Shore.Core.Discovery;
 using Shore.Core.Identity;
@@ -23,6 +24,9 @@ public enum GroupCommandResult
 
     /// <summary>Too many groups, members or co-owners.</summary>
     Full,
+
+    /// <summary>In an encrypted group: made without knowing the newest command or key (docs/24-group-e2e.md §3).</summary>
+    OutOfDate,
 }
 
 public sealed partial class GroupService
@@ -63,7 +67,11 @@ public sealed partial class GroupService
 
     /// <summary>Creates a group on the group server <paramref name="server"/>, found at <paramref name="endpoint"/> when given; we own it.</summary>
     /// <exception cref="InvalidOperationException">With a message for the user.</exception>
-    public async Task<Group> CreateOnServerAsync(DeviceId server, IPEndPoint? endpoint, string name, CancellationToken cancellationToken = default)
+    public Task<Group> CreateOnServerAsync(DeviceId server, IPEndPoint? endpoint, string name, CancellationToken cancellationToken = default) =>
+        CreateOnServerAsync(server, endpoint, name, encrypted: false, cancellationToken);
+
+    /// <param name="encrypted">The server cannot read it (docs/24-group-e2e.md). Not offered to users before messages and files are (§11).</param>
+    internal async Task<Group> CreateOnServerAsync(DeviceId server, IPEndPoint? endpoint, string name, bool encrypted, CancellationToken cancellationToken)
     {
         EnsureEnabled();
         name = ValidName(name);
@@ -73,7 +81,13 @@ public sealed partial class GroupService
         }
 
         string groupId = Guid.NewGuid().ToString("N");
-        GroupCommandBody command = Sign(groupId, GroupCommandKinds.Create, null, name) with { AuthorName = device.DisplayName };
+        GroupCommandBody command = Sign(groupId, GroupCommandKinds.Create, null, name, encrypted ? "" : null) with { AuthorName = device.DisplayName };
+        if (encrypted)
+        {
+            groupId = GroupChain.IdOf(command);
+            command = command with { Card = engine.EncryptionKey.Card };
+        }
+
         Func<Uri, HttpRequestMessage> create = b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, $"groups/{groupId}/commands")) { Content = JsonContent.Create(command) };
         await SendCommandAsync(() => endpoint is null
             ? client.SendAsync(server, create, RequestTimeout, cancellationToken)
@@ -82,8 +96,18 @@ public sealed partial class GroupService
         // The first answer to our poll brings the server's own entry and its signed list.
         var group = new Group(
             groupId, name, server, GroupRole.Member, [new GroupMember(server, "", true), new GroupMember(device.DeviceId, device.DisplayName, false)],
-            Owners: [device.DeviceId]);
+            Owners: [device.DeviceId], Encrypted: encrypted);
+        if (encrypted)
+        {
+            await keys.TookAsync(groupId, command);
+        }
+
         await store.SaveAsync(group, cancellationToken);
+        if (encrypted)
+        {
+            await ShareKeyAsync(group);
+        }
+
         logger.LogInformation("Group {Group} ({Name}) created on group server {Server}", groupId, name, server);
         return group;
     }
@@ -110,14 +134,18 @@ public sealed partial class GroupService
         Owned(groupId) is { } group && group.Owners![0] == device.DeviceId ? group : throw new InvalidOperationException(L.T("Chỉ chủ nhóm làm được việc này."));
 
     /// <summary>Gives the group server a command signed by us; on approve or decline, the request goes from our list at once.</summary>
-    private async Task CommandAsync(Group group, string kind, DeviceId? target = null, string? text = null)
+    /// <param name="card">Inviting into an encrypted group: the key card of who is invited.</param>
+    private async Task CommandAsync(Group group, string kind, DeviceId? target = null, string? text = null, KeyCard? card = null)
     {
-        GroupCommandBody command = Sign(group.Id, kind, target?.Value, text);
-        await SendCommandAsync(() => client.SendAsync(
-            group.HostId,
-            b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, $"groups/{group.Id}/commands")) { Content = JsonContent.Create(command) },
-            RequestTimeout,
-            CancellationToken.None));
+        if (group.Encrypted && GroupChain.Has(kind))
+        {
+            await NextCommandAsync(group, kind, target, text, card);
+        }
+        else
+        {
+            await SendCommandAsync(group, Sign(group.Id, kind, target?.Value, text));
+        }
+
         if (kind is GroupCommandKinds.Approve or GroupCommandKinds.Decline && target is { } peer)
         {
             lock (gate)
@@ -132,7 +160,118 @@ public sealed partial class GroupService
         }
     }
 
+    /// <summary>
+    /// In an encrypted group (docs/24-group-e2e.md §3), the command follows the newest one: when another owner's came
+    /// first, we get it and sign ours again. Whoever it lets in is then given the key, or a new one made without who is gone.
+    /// </summary>
+    private async Task NextCommandAsync(Group group, string kind, DeviceId? target, string? text, KeyCard? card)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            if (attempt > 0 || await keys.GetChainAsync(group.Id) is null)
+            {
+                await SyncKeysAsync(group);
+            }
+
+            if (keys.GetStatus(group.Id) == GroupKeyStatus.Tampered || await keys.GetChainAsync(group.Id) is not { } chain)
+            {
+                throw new InvalidOperationException(L.T("Máy chủ nhóm đưa danh sách thành viên không đúng chữ ký của chủ nhóm."));
+            }
+
+            GroupCommandBody command = Sign(group.Id, kind, target?.Value, text, chain.Head) with { Card = card };
+            try
+            {
+                await SendCommandAsync(group, command);
+            }
+            catch (PeerApiException ex) when (ex.Code == ApiErrorCodes.OutOfDate)
+            {
+                if (attempt + 1 < GroupKeys.Attempts)
+                {
+                    continue;
+                }
+
+                throw new InvalidOperationException(L.T("Máy chủ nhóm không nhận lệnh này."));
+            }
+
+            await keys.TookAsync(group.Id, command);
+            break;
+        }
+
+        if (kind is GroupCommandKinds.Approve or GroupCommandKinds.Invite or GroupCommandKinds.Remove)
+        {
+            await ShareKeyAsync(group);
+        }
+    }
+
+    /// <summary>
+    /// After who is in an encrypted group changed: a new key when the old one is no longer good, and the key for whoever
+    /// lacks it. When this fails, any member who syncs next does it.
+    /// </summary>
+    private async Task ShareKeyAsync(Group group)
+    {
+        try
+        {
+            await keys.GetKeyAsync(group.Id, group.HostId);
+            await keys.SyncAsync(group.Id, group.HostId);
+        }
+        catch (Exception ex) when (ex is PeerUnreachableException or PeerApiException or HttpRequestException or JsonException)
+        {
+            logger.LogDebug(ex, "Giving out the key of group {Group} failed", group.Id);
+        }
+    }
+
+    /// <exception cref="InvalidOperationException">With a message for the user.</exception>
+    private async Task SyncKeysAsync(Group group)
+    {
+        try
+        {
+            await keys.SyncAsync(group.Id, group.HostId);
+        }
+        catch (PeerUnreachableException)
+        {
+            throw new InvalidOperationException(L.T("Máy chủ nhóm đang offline."));
+        }
+        catch (PeerApiException)
+        {
+            throw new InvalidOperationException(L.T("Nhóm này không còn."));
+        }
+    }
+
+    /// <summary>
+    /// What the server says of an encrypted group, as far as its owners' commands agree (docs/24-group-e2e.md §3): nobody
+    /// else is in it, and they say who its owners are, and its name.
+    /// </summary>
+    /// <param name="sure">We have just asked for the commands: someone who is in none of them, no owner let in.</param>
+    private async Task<Group> CheckedAsync(Group group, bool sure)
+    {
+        if (!group.Encrypted)
+        {
+            return group;
+        }
+
+        GroupChain? chain = await keys.GetChainAsync(group.Id);
+        if (sure && group.Members.Any(m => m.DeviceId != group.HostId && chain?.WasMember(m.DeviceId) != true))
+        {
+            keys.MarkTampered(group.Id);
+        }
+
+        List<GroupMember> members =
+        [
+            .. group.Members.Where(m => m.DeviceId == group.HostId || m.DeviceId == device.DeviceId || chain?.Members.Contains(m.DeviceId) == true)
+                .Select(m => m with { IsHost = m.DeviceId == group.HostId }),
+        ];
+        return chain is null ? group with { Members = members }
+            : group with { Members = members, Owners = chain.Owners, Name = ValidName(chain.Name, fallback: true), NewFromJoin = chain.NewFromJoin };
+    }
+
+    private Task SendCommandAsync(Group group, GroupCommandBody command) => SendCommandAsync(() => client.SendAsync(
+        group.HostId,
+        b => new HttpRequestMessage(HttpMethod.Post, new Uri(b, $"groups/{group.Id}/commands")) { Content = JsonContent.Create(command) },
+        RequestTimeout,
+        CancellationToken.None));
+
     /// <exception cref="InvalidOperationException">What the group server answered, for the user.</exception>
+    /// <exception cref="PeerApiException">In an encrypted group, another command came first (<see cref="ApiErrorCodes.OutOfDate"/>).</exception>
     private static async Task SendCommandAsync(Func<Task<HttpResponseMessage>> send)
     {
         try
@@ -144,7 +283,7 @@ public sealed partial class GroupService
         {
             throw new InvalidOperationException(L.T("Máy chủ nhóm đang offline."));
         }
-        catch (PeerApiException ex)
+        catch (PeerApiException ex) when (ex.Code != ApiErrorCodes.OutOfDate)
         {
             throw new InvalidOperationException(ex.Code switch
             {
@@ -157,7 +296,8 @@ public sealed partial class GroupService
     }
 
     /// <summary>A command signed with our device key; its time is always after our last one.</summary>
-    private GroupCommandBody Sign(string groupId, string kind, string? target, string? text)
+    /// <param name="prev">In an encrypted group, the hash of the command before it.</param>
+    private GroupCommandBody Sign(string groupId, string kind, string? target, string? text, string? prev = null)
     {
         long issuedAt;
         lock (gate)
@@ -166,7 +306,7 @@ public sealed partial class GroupService
         }
 
         X509Certificate2 certificate = engine.Identity.Certificate;
-        var command = new GroupCommandBody(kind, target, text, issuedAt, certificate.PublicKey.ExportSubjectPublicKeyInfo(), []);
+        var command = new GroupCommandBody(kind, target, text, issuedAt, certificate.PublicKey.ExportSubjectPublicKeyInfo(), [], Prev: prev);
         using ECDsa key = certificate.GetECDsaPrivateKey()!;
         return command with { Sig = GroupChatSignature.SignCommand(key, groupId, device.DeviceId, command) };
     }
@@ -213,7 +353,10 @@ public sealed partial class GroupService
     /// kept in the record of commands, then carried out. Co-owners may do everything but close the group and choose
     /// co-owners; nobody removes the owner.
     /// </summary>
-    internal async Task<GroupCommandResult> HandleCommandAsync(DeviceId caller, string groupId, GroupCommandBody command)
+    internal Task<GroupCommandResult> HandleCommandAsync(DeviceId caller, string groupId, GroupCommandBody command) =>
+        command.Prev is null ? RunCommandAsync(caller, groupId, command) : serverKeys.LockedAsync(() => RunCommandAsync(caller, groupId, command));
+
+    private async Task<GroupCommandResult> RunCommandAsync(DeviceId caller, string groupId, GroupCommandBody command)
     {
         if (!IsEnabled || !options.IsGroupServer || !PresenceCodec.IsValidGroupId(groupId))
         {
@@ -238,9 +381,20 @@ public sealed partial class GroupService
             return GroupCommandResult.NotFound;
         }
 
-        if (!group.IsOwner(caller))
+        if (!group.IsOwner(caller) && !(command.Kind == GroupCommandKinds.Leave && group.Encrypted && group.Contains(caller)))
         {
             return GroupCommandResult.NotOwner;
+        }
+
+        // Members of an encrypted group take only commands that follow each other (docs/24-group-e2e.md §3).
+        if ((command.Prev is not null) != (group.Encrypted && GroupChain.Has(command.Kind)))
+        {
+            return GroupCommandResult.Invalid;
+        }
+
+        if (command.Prev is not null && !await serverKeys.IsNextAsync(groupId, command))
+        {
+            return GroupCommandResult.OutOfDate;
         }
 
         bool main = group.Owners![0] == caller;
@@ -248,6 +402,7 @@ public sealed partial class GroupService
         (GroupCommandResult Check, Func<Task>? Apply) decision = command.Kind switch
         {
             GroupCommandKinds.Approve when hasTarget => store.GetRequest(groupId, target) is not { } request ? (GroupCommandResult.NotFound, null)
+                : group.Encrypted && !await serverKeys.HasCardAsync(groupId, target) ? (GroupCommandResult.Invalid, null)
                 : group.Members.Count >= MaxMembers ? (GroupCommandResult.Full, null)
                 : (GroupCommandResult.Done, () => AddMemberAsync(group, target, request.Name)),
             GroupCommandKinds.Decline when hasTarget => store.GetRequest(groupId, target) is not { } request ? (GroupCommandResult.NotFound, null)
@@ -260,22 +415,19 @@ public sealed partial class GroupService
                     Bump(groupId);
                 }),
             GroupCommandKinds.Invite when hasTarget => group.Contains(target) ? (GroupCommandResult.Done, null)
+                : group.Encrypted && !GroupChatSignature.VerifyCard(target, command.Card) ? (GroupCommandResult.Invalid, null)
                 : group.Members.Count >= MaxMembers ? (GroupCommandResult.Full, null)
+                // Already asking: into an encrypted group they are told before we are, and may be quicker.
+                : store.GetRequest(groupId, target) is { State: JoinRequestState.Pending } asking
+                    ? (GroupCommandResult.Done, () => AddMemberAsync(group, target, asking.Name))
                 : (GroupCommandResult.Done, () => store.SaveRequestAsync(new JoinRequest(
                     groupId, target, NameOrShort(command.Text, target), "", null, JoinRequestState.Invited,
                     store.GetRequest(groupId, target)?.DeclinedCount ?? 0, timeProvider.GetUtcNow()))),
             GroupCommandKinds.Remove when hasTarget => target == group.Owners[0] || target == device.DeviceId || (group.IsOwner(target) && !main)
                 ? (GroupCommandResult.NotOwner, null)
-                : (GroupCommandResult.Done, async () =>
-                {
-                    await store.SaveAsync(group with
-                    {
-                        Members = [.. group.Members.Where(m => m.DeviceId != target)], Owners = [.. group.Owners.Where(o => o != target)],
-                    });
-                    await store.RemoveRequestAsync(groupId, target);
-                    await SignRosterAsync(groupId);
-                    Bump(groupId);
-                }),
+                : (GroupCommandResult.Done, () => TakeOutAsync(group, target)),
+            GroupCommandKinds.Leave when group.Encrypted => main ? (GroupCommandResult.NotOwner, null)
+                : (GroupCommandResult.Done, () => TakeOutAsync(group, caller)),
             GroupCommandKinds.Rename => TryName(command.Text) is not { } name ? (GroupCommandResult.Invalid, null)
                 : (GroupCommandResult.Done, async () =>
                 {
@@ -310,9 +462,14 @@ public sealed partial class GroupService
             return decision.Check;
         }
 
-        if (!await store.TryLogCommandAsync(groupId, caller, command))
+        if (!(command.Prev is null ? await store.TryLogCommandAsync(groupId, caller, command) : await serverKeys.TryAddAsync(groupId, command)))
         {
             return GroupCommandResult.Invalid;
+        }
+
+        if (command is { Prev: not null, Kind: GroupCommandKinds.Invite, Card: { } card })
+        {
+            await serverKeys.SaveCardAsync(groupId, target, card);
         }
 
         logger.LogInformation("Group {Group}: {Owner} gave {Kind} {Target}", groupId, caller, command.Kind, command.Target);
@@ -342,19 +499,61 @@ public sealed partial class GroupService
             return GroupCommandResult.Full;
         }
 
-        if (!await store.TryLogCommandAsync(groupId, caller, command))
+        bool encrypted = command.Prev is not null;
+        if (encrypted && !GroupChatSignature.VerifyCard(caller, command.Card))
         {
             return GroupCommandResult.Invalid;
+        }
+
+        if (!(encrypted ? await serverKeys.TryStartAsync(groupId, command) : await store.TryLogCommandAsync(groupId, caller, command)))
+        {
+            return GroupCommandResult.Invalid;
+        }
+
+        if (encrypted)
+        {
+            await serverKeys.SaveCardAsync(groupId, caller, command.Card!);
         }
 
         var group = new Group(
             groupId, name, device.DeviceId, GroupRole.Host,
             [new GroupMember(device.DeviceId, device.DisplayName, true), new GroupMember(caller, NameOrShort(command.AuthorName, caller), false)],
-            Owners: [caller]);
+            Owners: [caller], Encrypted: encrypted);
         await store.SaveAsync(group);
         await SignRosterAsync(groupId);
         logger.LogInformation("Group {Group} ({Name}) created by {Owner}", groupId, name, caller);
         return GroupCommandResult.Done;
+    }
+
+    /// <summary>A new key of an encrypted group: members hear of it with their next answer, which comes now.</summary>
+    internal async Task<GroupCommandResult> HandleEpochAsync(DeviceId caller, string groupId, GroupEpochBody epoch) =>
+        Told(groupId, await serverKeys.AddEpochAsync(caller, groupId, epoch));
+
+    internal async Task<GroupCommandResult> HandleWrapsAsync(DeviceId caller, string groupId, GroupWrapsBody body) =>
+        Told(groupId, await serverKeys.AddWrapsAsync(caller, groupId, body));
+
+    internal async Task<GroupCommandResult> HandleCardAsync(DeviceId caller, string groupId, KeyCard card) =>
+        Told(groupId, await serverKeys.HandleCardAsync(caller, groupId, card));
+
+    private GroupCommandResult Told(string groupId, GroupCommandResult result)
+    {
+        if (result == GroupCommandResult.Done)
+        {
+            Bump(groupId);
+        }
+
+        return result;
+    }
+
+    private async Task TakeOutAsync(Group group, DeviceId member)
+    {
+        await store.SaveAsync(group with
+        {
+            Members = [.. group.Members.Where(m => m.DeviceId != member)], Owners = [.. group.Owners!.Where(o => o != member)],
+        });
+        await store.RemoveRequestAsync(group.Id, member);
+        await SignRosterAsync(group.Id);
+        Bump(group.Id);
     }
 
     private async Task SaveOwnersAsync(Group group, IReadOnlyList<DeviceId> owners)

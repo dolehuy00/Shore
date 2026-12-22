@@ -96,8 +96,8 @@ public sealed class GroupServerFiles : IDisposable
             return PeerResponse.Problem(HttpStatusCode.Forbidden, ApiErrorCodes.NotMember);
         }
 
-        // As the author's app makes them, and as a recall takes them.
-        if (!Guid.TryParseExact(manifest.OfferId, "N", out _) || !InboxService.IsValid(manifest))
+        // As the author's app makes them, and as a recall takes them. An encrypted group's never come readable.
+        if (groups.Get(groupId) is { Encrypted: true } || !Guid.TryParseExact(manifest.OfferId, "N", out _) || !InboxService.IsValid(manifest))
         {
             return Invalid();
         }

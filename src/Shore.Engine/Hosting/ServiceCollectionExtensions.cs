@@ -41,6 +41,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<SqliteDatabase>();
         services.AddSingleton<MigrationRunner>();
         services.AddSingleton<IdentityStore>();
+        services.AddSingleton<EncryptionKeyStore>();
         services.AddSingleton<IdentityBackup>();
         services.AddSingleton<TrustStore>();
         services.AddSingleton<GroupStore>();
@@ -105,6 +106,9 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<BridgeClient>());
         services.AddSingleton<PexService>();
         services.AddHostedService(sp => sp.GetRequiredService<PexService>());
+        services.AddSingleton<GroupKeyStore>();
+        services.AddSingleton<GroupKeys>();
+        services.AddSingleton<GroupServerKeys>();
         services.AddSingleton<GroupService>();
         services.AddHostedService(sp => sp.GetRequiredService<GroupService>());
         services.AddSingleton<GroupServers>();
