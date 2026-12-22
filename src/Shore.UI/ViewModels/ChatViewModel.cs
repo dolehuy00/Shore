@@ -177,7 +177,7 @@ public sealed partial class ChatViewModel : ObservableObject
         if (row.GroupId is not null && Confirm is { } confirm && !await confirm(
                 L.T("Gửi file cho nhóm"),
                 paths.Count == 1
-                    ? L.F("Gửi {0} cho {1} người trong {2}?", Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0])), to.Count, row.Name)
+                    ? L.F("Gửi {0} cho {1} người trong {2}?", NameOfFile(Path.TrimEndingDirectorySeparator(paths[0])), to.Count, row.Name)
                     : L.F("Gửi {0} file cho {1} người trong {2}?", paths.Count, to.Count, row.Name),
                 L.T("Gửi")))
         {

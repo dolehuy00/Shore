@@ -89,7 +89,7 @@ Mục 6 và 7 sửa riêng, không cần máy chủ: xong ở G1 (2026-12-20).
   - Cổng HTTPS **47472** (`EffectiveSettings.DefaultGroupServerPort`), bỏ qua GPO `ApiPort` vốn dành cho app, nên app và máy chủ chạy chung một máy được; discovery chung UDP 47470.
   - Presence và `GET /hello` (thêm `caps`) chỉ báo `group-server`, kèm `bridge` nếu kiêm. Máy chủ không hiện trong Hàng xóm, nên không ai Kết nối, gửi file, nhắn hay nghe nó.
   - GPO `GroupServerAddresses`: chỉ IT đặt, chưa có ô nhập tay (để G3, ở hộp Tạo nhóm). `GroupServers.CheckAsync` hỏi từng địa chỉ bằng `hello` và thêm máy chủ nghe được trên mạng; **Cài đặt → Mạng → Kiểm tra lại** hiện "Máy chủ nhóm" (tên, địa chỉ, phiên bản, hay vì sao không dùng được). Điện thoại chỉ có máy chủ nghe được (không có GPO).
-  - Chưa thử thật trên máy cài MSI (cần quyền admin); thử ở G6.
+  - Đã thử trên máy cài MSI ở G6 (§10).
 - Máy chủ là Host của mọi nhóm có máy chủ, hòm thư của các nhóm đó, và (tùy §9 Q1) kho file của chúng. Nó **không quyết định** ai vào, ai bị loại (§5.2).
 
 ### 5.2 Quản trị nhóm
@@ -217,7 +217,7 @@ G1 độc lập, làm trước được.
 
 ## 10. Thử thật (G6, 2026-12-22)
 
-Laptop MSI chạy cả máy chủ (`Shore.Server.exe` chạy tay, chưa cài MSI) và app PC; OPPO Reno10 (Android 13) và Nubia Z2577 (Android 16) qua Wi-Fi 5 GHz.
+Laptop MSI chạy cả máy chủ và app PC; OPPO Reno10 (Android 13) và Nubia Z2577 (Android 16) qua Wi-Fi 5 GHz. Máy chủ chạy tay ở các bài đầu, rồi cài bằng MSI (`SERVER_MODE=1`) ở ba bài cuối.
 
 | Bài thử | Kết quả |
 |---|---|
@@ -229,9 +229,28 @@ Laptop MSI chạy cả máy chủ (`Shore.Server.exe` chạy tay, chưa cài MSI
 | Chủ nhóm tắt app, chủ nhóm phụ (OPPO) loại Nubia | Đạt: Nubia bị khóa ngay, không nhận tin gửi sau đó. Lần tải đang dở vẫn chạy hết (thiết kế §5.4): với Wi-Fi chậm, đó là hơn 1 GB sau khi bị loại |
 | Người bị loại xin vào lại, chủ nhóm phụ duyệt | Đạt; thấy cả tin trong lúc vắng |
 | Điện thoại tắt app, mở lại sau | Đạt trong 1 phút (3 tin, 1 ảnh) |
+| Đổi cả ba máy sang mạng khác (Nubia phát Wi-Fi) | Các máy tự nhận ra nhau với IP mới. Điện thoại báo máy chủ (chạy tay) offline vì rule firewall của nó chỉ mở cho mạng Public, còn mạng này là Private |
+| Cài MSI `SERVER_MODE=1` | Đạt: service `ShoreServer` tự chạy bằng LocalService, thư mục dữ liệu tài khoản thường không đọc được, điện thoại gọi được cổng 47472 trên mạng Private |
+| Nhóm mới trên máy chủ đã cài: xin vào, duyệt, nhắn tin, file 500 MB | Đạt; SHA-256 trùng trên cả hai điện thoại. Hai máy chủ trùng tên được phân biệt bằng mã |
+| OPPO gửi file 300 MB cho nhóm, PC tải về | Đạt; SHA-256 trùng. Hộp xác nhận hiện đường dẫn `content://` thay cho tên file: đã sửa |
 
-Sửa ở G6: tải lên đi tiếp sau khi máy chủ khởi động lại (§5.4); thẻ file ghi "Lỗi:" không có lý do sau khi app bị tắt lúc đang tải; người đã ra khỏi nhóm thấy mã máy thay cho tên người gửi file.
+Sửa ở G6: tải lên đi tiếp sau khi máy chủ khởi động lại (§5.4); thẻ file ghi "Lỗi:" không có lý do sau khi app bị tắt lúc đang tải; người đã ra khỏi nhóm thấy mã máy thay cho tên người gửi file; hộp xác nhận gửi file cho nhóm trên điện thoại ghi đường dẫn thay cho tên.
 
-Tốc độ: PC lên máy chủ cùng máy khoảng 105 MB/s trong 10 giây đầu, trung bình 40–75 MB/s khi máy bận việc khác. Wi-Fi hôm thử nghẽn (TCP thô không qua Shore chỉ 0,7–4,7 MB/s), app tải được tới 5,5 MB/s, nên số này không nói lên tốc độ của Shore.
+Tốc độ với file 500 MiB (trừ chỗ ghi khác), máy chủ bản Release, app trên điện thoại bản Debug; 1 MB = 10⁶ byte:
 
-**Chưa thử**: cài MSI `SERVER_MODE=1` (cần admin); mạng Public (MSI chỉ mở firewall Domain và Private, nên điện thoại không gọi được máy chủ khi Windows xếp mạng là Public); điện thoại offline qua đêm; dây 1 Gbps; điện thoại tải file lên máy chủ.
+| Chiều | Shore | TCP thô một luồng, cùng đường truyền |
+|---|---|---|
+| PC lên máy chủ, cùng laptop (không qua mạng, gồm cả băm và ký) | 144–170 MB/s | |
+| OPPO lên máy chủ (qua Wi-Fi Nubia phát), file 300 MiB | 12 MB/s | chưa đo |
+| Máy chủ về Nubia (Nubia phát Wi-Fi) | 18,7 MB/s | 25 MB/s |
+| Máy chủ về OPPO (qua Wi-Fi Nubia phát) | 18 MB/s | 7–15 MB/s |
+| Nubia lên laptop, cáp USB 2.0 (chia sẻ kết nối USB), gửi thẳng P2P | 28,6 MB/s | 34–36 MB/s |
+| Laptop xuống Nubia, cùng cáp, gửi thẳng P2P | 14,1 MB/s | 30–31 MB/s |
+| OPPO lên laptop, cáp USB 2.0, gửi thẳng P2P | 38,6 MB/s | 41 MB/s |
+| Laptop xuống OPPO, cùng cáp, gửi thẳng P2P | 17,7 MB/s (21 MB/s sau khoảng 3,5 giây đầu chưa có dữ liệu) | 20–22 MB/s |
+
+Trên Wi-Fi nhà lúc nghẽn, TCP thô chỉ 0,7–4,7 MB/s và Shore tải tới 5,5 MB/s. OPPO dùng gần hết đường cáp ở cả hai chiều. Chiều xuống Nubia chậm hơn đường truyền ở cả cáp lẫn Wi-Fi: có vẻ do riêng máy này (giải mã, băm, ghi; bản Debug), chưa đo với bản Release.
+
+Lưu ý khi triển khai: MSI chỉ mở firewall cho mạng Domain và Private. Windows xếp mạng là Public thì các máy khác không gọi được máy chủ và sẽ báo "Máy chủ nhóm đang offline", dù service vẫn chạy.
+
+**Chưa thử**: điện thoại offline qua đêm; dây 1 Gbps; service tự chạy lại khi lỗi và sau khi khởi động lại Windows.
